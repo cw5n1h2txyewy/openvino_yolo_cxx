@@ -105,5 +105,13 @@
         "low_match_thresh": 0.5,
         "unconfirmed_match_thresh": 0.8,
         "min_hits": 3
+    },
+    "tailgating": {
+        "roi": [
+            [0.413, 0.449],
+            [0.556, 0.449],
+            [0.558, 0.857],
+            [0.406, 0.857]
+        ]
     }
 }

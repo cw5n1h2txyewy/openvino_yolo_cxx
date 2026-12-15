@@ -130,6 +130,7 @@ namespace Global
     {
         DetectConfig detect_config;
         TrackConfig track_config;
+        std::vector<cv::Point2f> tailgating_roi;
     };
 
     enum class Direction

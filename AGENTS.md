@@ -25,7 +25,7 @@
 
 ## 项目记录与技能
 
-- 按需读写 `.agents/` 中的记录。`TASKS.md` 用于复杂任务的步骤与验收，`DECISIONS.md` 用于兼容性决策与正式 ADR 索引，[FIELD_GUIDE.md](.agents/FIELD_GUIDE.md) 用于有依据的复用经验，`REVIEW.md` 用于验证结果与遗留风险。
+- 按需读写 `.agents/` 中的记录。`TASKS.md` 用于复杂任务的步骤与验收，`DECISIONS.md` 用于兼容性决策与正式 ADR 索引，`FIELD_GUIDE.md` 用于有依据的复用经验，`REVIEW.md` 用于验证结果与遗留风险。
 - 新条目按绝对日期和稳定编号追加，状态在原条目更新。记录结论、原因、适用范围及依据。相反决策另建条目，并将旧条目标为 `superseded`。记录中仅保留复现所需的信息。
 - `CONTEXT.md` 如存在，仅定义稳定术语。正式 ADR 用于难以逆转、有真实替代方案且依赖背景才能理解的决策。
 - 按任务选择可用技能。修改代理指令用 `writing-for-agents`，复杂故障用 `diagnosing-bugs`，模块设计用 `codebase-design`，明确要求测试先行时用 `tdd`，审查用 `code-review`。

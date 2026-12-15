@@ -3,6 +3,7 @@
 #include <map>
 #include <fstream>
 #include <stdexcept>
+#include <utility>
 #include <opencv2/opencv.hpp>
 #include <nlohmann/json.hpp>
 #include "global_vars.hpp"
@@ -114,6 +115,41 @@ namespace Global
                     config.track_config.min_hits = t["min_hits"].get<int>();
                     std::cout << "track min_hits: " << config.track_config.min_hits << std::endl;
                 }
+            }
+
+            if (const auto tailgating = j.find("tailgating"); tailgating != j.end())
+            {
+                if (!tailgating->is_object() || !tailgating->contains("roi"))
+                {
+                    throw std::invalid_argument("The tailgating object must contain tailgating.roi");
+                }
+                const auto &roi = tailgating->at("roi");
+                if (!roi.is_array() || roi.size() < 3)
+                {
+                    throw std::invalid_argument("tailgating.roi must have at least three vertices");
+                }
+                std::vector<cv::Point2f> vertices;
+                vertices.reserve(roi.size());
+                for (const auto &vertex : roi)
+                {
+                    if (!vertex.is_array() || vertex.size() != 2 ||
+                        !vertex[0].is_number() || !vertex[1].is_number())
+                    {
+                        throw std::invalid_argument("Each tailgating.roi vertex must be an [x, y] pair");
+                    }
+                    const auto x = vertex[0].get<double>();
+                    const auto y = vertex[1].get<double>();
+                    if (x < 0.0 || x > 1.0 || y < 0.0 || y > 1.0)
+                    {
+                        throw std::invalid_argument("tailgating.roi coordinates must be in [0, 1]");
+                    }
+                    vertices.emplace_back(static_cast<float>(x), static_cast<float>(y));
+                }
+                if (cv::contourArea(vertices) == 0.0)
+                {
+                    throw std::invalid_argument("tailgating.roi must enclose a nonzero area");
+                }
+                config.tailgating_roi = std::move(vertices);
             }
 
             std::cout << "read config from: " << config_path << " success" << std::endl;
