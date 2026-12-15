@@ -125,7 +125,7 @@ namespace tailgating
     std::optional<OccupancyResult> RoiOccupancy::annotate_video_frame(
         cv::Mat &frame,
         const std::vector<Global::YoloDetectBox> &boxes,
-        int frame_number)
+        const int frame_number)
     {
         if (!enabled())
         {
@@ -147,7 +147,7 @@ namespace tailgating
     std::optional<OccupancyResult> RoiOccupancy::annotate_tracked_frame(
         cv::Mat &frame,
         const std::vector<Global::YoloDetectBox> &track_boxes,
-        int frame_number)
+        const int frame_number)
     {
         if (!enabled())
         {

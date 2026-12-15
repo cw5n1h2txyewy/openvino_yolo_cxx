@@ -70,7 +70,7 @@ namespace tailgating
          * @return 当前帧的区域占用结果，Track ID 列表为空。禁用时返回 `std::nullopt`。
          */
         std::optional<OccupancyResult> annotate_video_frame(
-            cv::Mat &frame, const std::vector<Global::YoloDetectBox> &boxes, int frame_number);
+            cv::Mat &frame, const std::vector<Global::YoloDetectBox> &boxes, const int frame_number);
 
         /**
          * @brief 绘制跟踪视频的当前帧人数和 Track ID。
@@ -81,7 +81,7 @@ namespace tailgating
          * @return 当前帧人数及排序去重后的 Track ID。禁用时返回 `std::nullopt`。
          */
         std::optional<OccupancyResult> annotate_tracked_frame(
-            cv::Mat &frame, const std::vector<Global::YoloDetectBox> &track_boxes, int frame_number);
+            cv::Mat &frame, const std::vector<Global::YoloDetectBox> &track_boxes, const int frame_number);
 
     private:
         /**
