@@ -33,20 +33,23 @@ $env:Path = "C:\cxx\opencv\build\x64\vc16\bin;$env:Path"
 ```powershell
 Set-Location out/build/x64-release
 
-.\main.exe predict_image ..\..\..\models\metadata.json ..\..\..\images\bus.jpg
-.\main.exe predict_video ..\..\..\models\metadata.json ..\..\..\videos\MOT16-08-raw.mp4
-.\main.exe track_video ..\..\..\models\metadata.json ..\..\..\videos\MOT16-08-raw.mp4 1 0
-.\main.exe filter_boxes ..\..\..\models\metadata.json ..\..\..\images\bus.jpg --no-gui
-.\main.exe cv_math --no-gui
+.\main.exe --help
+.\main.exe --mode predict_image --model-config ..\..\..\models\metadata.json --input ..\..\..\images\bus.jpg
+.\main.exe --mode predict_video --model-config ..\..\..\models\metadata.json --input ..\..\..\videos\MOT16-08-raw.mp4
+.\main.exe --mode track_video --model-config ..\..\..\models\metadata.json --input ..\..\..\videos\MOT16-08-raw.mp4 --multi-class-tracking
+.\main.exe --mode filter_boxes --model-config ..\..\..\models\metadata.json --input ..\..\..\images\bus.jpg --no-gui
+.\main.exe --mode cv_math --no-gui
 ```
 
-所有模式都可在最后追加 `--no-gui` 来跳过窗口和按键等待，图片、视频和终端输出仍会生成。默认开启窗口，图片和几何演示需在窗口中按键继续，视频可按 Esc 提前结束。
+`--mode` 选择运行模式。`--model-config` 指定 JSON 配置，`--input` 指定图片或视频。`cv_math` 只需指定模式。用引号包住含空格的路径。
+
+所有模式都可用 `--no-gui` 跳过窗口和按键等待，图片、视频和终端输出仍会生成。默认开启窗口，图片和几何演示需在窗口中按键继续，视频可按 Esc 提前结束。
 
 | 模式 | 输出和参数 |
 | --- | --- |
 | `predict_image` | 输出 `<输入文件名>--predict.jpg`。 |
 | `predict_video` | 输出 `<输入文件名>--predict.mp4`。 |
-| `track_video` | 第一个可选开关为 `1` 时按类别分别跟踪，生成 `--track--in_multi_class.mp4` 后缀，为 `0` 时共用一个跟踪器，生成 `--track--in_single_class.mp4` 后缀。第二个可选开关为 `1` 时开启过线计数，检测线坐标在 [main.cpp](main.cpp) 中。两个开关默认均为 `0`。 |
+| `track_video` | 默认共用一个跟踪器，输出后缀为 `--track--in_single_class.mp4`。加 `--multi-class-tracking` 后按类别分别跟踪，输出后缀为 `--track--in_multi_class.mp4`。加 `--line-detection` 开启过线计数，检测线坐标在 [main.cpp](main.cpp) 中。 |
 | `filter_boxes` | 生成多边形筛选和重叠演示图，再将多边形筛选应用到输入图片，输出 `<输入文件名>--predict.jpg`。 |
 | `cv_math` | 运行几何示例，打印计算结果并生成 `test_*.jpg`。 |
 

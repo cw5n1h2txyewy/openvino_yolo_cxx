@@ -1,10 +1,9 @@
 #include <iostream>
-#include <sstream>
 #include <string>
-#include <fstream>
+#include <string_view>
+#include <stdexcept>
 #include <filesystem>
 #include <opencv2/opencv.hpp>
-#include <nlohmann/json.hpp>
 #include "yolo/openvino_yolo11_det_inference.hpp"
 #include "ByteTrack/BYTETracker.h"
 #include "utils/functions.hpp"
@@ -567,94 +566,172 @@ int track_video(
     return 0;
 }
 
+namespace
+{
+    struct CliOptions
+    {
+        std::string mode;
+        std::string model_config_path;
+        std::string input_path;
+        bool show_help = false;
+        bool show_windows = true;
+        bool multi_class_tracking = false;
+        bool line_detection = false;
+    };
+
+    void print_usage(std::string_view program)
+    {
+        std::cout << "Usage: " << program << " --mode <mode> [options]\n"
+                  << "Modes: predict_image, predict_video, track_video, filter_boxes, cv_math\n"
+                  << "  --model-config <path>  Model configuration JSON, required except for cv_math\n"
+                  << "  --input <path>         Image or video, required except for cv_math\n"
+                  << "  --multi-class-tracking  Use one tracker per class (track_video only)\n"
+                  << "  --line-detection      Enable line-crossing counts (track_video only)\n"
+                  << "  --no-gui              Skip display windows and key waits\n"
+                  << "  --help, -h            Show this help\n";
+    }
+
+    CliOptions parse_options(int argc, char *argv[])
+    {
+        CliOptions options;
+        for (int i = 1; i < argc; ++i)
+        {
+            const std::string_view option = argv[i];
+            if (option == "--help" || option == "-h")
+            {
+                options.show_help = true;
+                continue;
+            }
+            if (option == "--no-gui")
+            {
+                options.show_windows = false;
+                continue;
+            }
+            if (option == "--multi-class-tracking")
+            {
+                options.multi_class_tracking = true;
+                continue;
+            }
+            if (option == "--line-detection")
+            {
+                options.line_detection = true;
+                continue;
+            }
+
+            std::string *value;
+            if (option == "--mode")
+            {
+                value = &options.mode;
+            }
+            else if (option == "--model-config")
+            {
+                value = &options.model_config_path;
+            }
+            else if (option == "--input")
+            {
+                value = &options.input_path;
+            }
+            else
+            {
+                throw std::invalid_argument("Unknown argument: " + std::string(option));
+            }
+
+            if (!value->empty())
+            {
+                throw std::invalid_argument("Duplicate option: " + std::string(option));
+            }
+            if (i + 1 == argc || argv[i + 1][0] == '\0' || std::string_view(argv[i + 1]).starts_with("--"))
+            {
+                throw std::invalid_argument("Missing value for " + std::string(option));
+            }
+            *value = argv[++i];
+        }
+        return options;
+    }
+
+    int run_mode(const CliOptions &options)
+    {
+        const auto &mode = options.mode;
+        if (mode.empty())
+        {
+            throw std::invalid_argument("Missing required option: --mode");
+        }
+        if (mode != "track_video" && (options.multi_class_tracking || options.line_detection))
+        {
+            throw std::invalid_argument("--multi-class-tracking and --line-detection require --mode track_video");
+        }
+        if (mode == "cv_math")
+        {
+            if (!options.model_config_path.empty() || !options.input_path.empty())
+            {
+                throw std::invalid_argument("cv_math does not use --model-config or --input");
+            }
+            detect_utils::test_calc_point_distance();
+            detect_utils::test_calc_segment_point_distance();
+            detect_utils::test_segments_intersect(options.show_windows);
+            detect_utils::test_calc_segment_angle(options.show_windows);
+            detect_utils::test_calc_rotated_point(options.show_windows);
+            detect_utils::test_calc_perpendicular_line(options.show_windows);
+            return 0;
+        }
+
+        const bool filter_boxes = mode == "filter_boxes";
+        const bool image_mode = mode == "predict_image" || filter_boxes;
+        if (!image_mode && mode != "predict_video" && mode != "track_video")
+        {
+            throw std::invalid_argument("Unknown mode: " + mode);
+        }
+        if (options.model_config_path.empty() || options.input_path.empty())
+        {
+            throw std::invalid_argument(mode + " requires --model-config and --input");
+        }
+        if (!fs::is_regular_file(options.model_config_path))
+        {
+            throw std::invalid_argument("Model configuration file not found: " + options.model_config_path);
+        }
+        if (!fs::is_regular_file(options.input_path))
+        {
+            throw std::invalid_argument("Input file not found: " + options.input_path);
+        }
+
+        const auto config = Global::read_config(options.model_config_path);
+        if (config.detect_config.model_path.empty())
+        {
+            throw std::runtime_error("Missing model_path in configuration: " + options.model_config_path);
+        }
+        if (image_mode)
+        {
+            if (filter_boxes)
+            {
+                detect_utils::test_filter_boxes_by_polygon(options.show_windows);
+                detect_utils::test_calc_polygons_iou(options.show_windows);
+            }
+            return predict_image(config, options.input_path, filter_boxes, options.show_windows);
+        }
+        if (mode == "predict_video")
+        {
+            return predict_video(config, options.input_path, options.show_windows);
+        }
+        return track_video(config, options.input_path, options.multi_class_tracking,
+                           options.line_detection, options.show_windows);
+    }
+}
+
 int main(int argc, char *argv[])
 {
-    std::cout << "============================================================" << std::endl;
-    std::cout << "OpenVINO YOLO C++ Demo help: " << std::endl;
-    std::cout << "    for predict image, usage: " << argv[0] << " predict_image <model_config_path> <image_path>" << std::endl;
-    std::cout << "    for predict video, usage: " << argv[0] << " predict_video <model_config_path> <video_path>" << std::endl;
-    std::cout << "    for track video, usage: " << argv[0] << " track_video <model_config_path> <video_path> <0 or 1:enable_multi_class_tracking> <0 or 1:enable_line_detection>" << std::endl;
-    std::cout << "    for filter boxes by polygon(default box), usage: " << argv[0] << " filter_boxes <model_config_path> <image_path>" << std::endl;
-    std::cout << "    for test cv math functions, usage: " << argv[0] << " cv_math" << std::endl;
-    std::cout << "    append --no-gui to any command to skip display windows and key waits." << std::endl;
-    std::cout << "============================================================" << std::endl;
-
-    // std::cout << "argc: " << argc << std::endl;
-    // std::cout << "program name: " << argv[0] << std::endl;
-    std::vector<std::string> args(argv, argv + argc);
-    const bool show_windows = args.size() <= 1 || args.back() != "--no-gui";
-    if (!show_windows)
+    try
     {
-        args.pop_back();
-    }
-    if (args.size() <= 1)
-    {
-        return -1;
-    }
-
-    std::string mode = args[1];
-    std::string config_path;
-    std::string image_path;
-    if (args.size() >= 4)
-    {
-        config_path = args[2];
-        image_path = args[3];
-    }
-
-    std::cout << "mode: " << mode << std::endl;
-    std::cout << "config_path: " << config_path << std::endl;
-    std::cout << "image_path: " << image_path << std::endl;
-
-    Global::GereralConfig config;
-    if (fs::exists(config_path))
-    {
-        config = Global::read_config(config_path);
-    }
-
-    int res = 0;
-    if (mode == "predict_image")
-    {
-        res = predict_image(config, image_path, false, show_windows);
-    }
-    else if (mode == "predict_video")
-    {
-        res = predict_video(config, image_path, show_windows);
-    }
-    else if (mode == "track_video")
-    {
-        bool enable_multi_class_tracking = false;
-        if (args.size() > 4)
+        const auto options = parse_options(argc, argv);
+        if (argc == 1 || options.show_help)
         {
-            enable_multi_class_tracking = std::stoi(args[4]);
+            print_usage(argv[0]);
+            return 0;
         }
-        bool enable_line_detection = false;
-        if (args.size() > 5)
-        {
-            enable_line_detection = std::stoi(args[5]);
-        }
-        res = track_video(config, image_path, enable_multi_class_tracking, enable_line_detection, show_windows);
+        return run_mode(options);
     }
-    else if (mode == "filter_boxes")
+    catch (const std::exception &error)
     {
-        detect_utils::test_filter_boxes_by_polygon(show_windows);
-        detect_utils::test_calc_polygons_iou(show_windows);
-        res = predict_image(config, image_path, true, show_windows);
+        std::cerr << "Error: " << error.what() << "\nRun with --help for usage.\n";
+        return 1;
     }
-    else if (mode == "cv_math")
-    {
-        detect_utils::test_calc_point_distance();
-        detect_utils::test_calc_segment_point_distance();
-        detect_utils::test_segments_intersect(show_windows);
-        detect_utils::test_calc_segment_angle(show_windows);
-        detect_utils::test_calc_rotated_point(show_windows);
-        detect_utils::test_calc_perpendicular_line(show_windows);
-        res = 0;
-    }
-    else
-    {
-        res = -1;
-        std::cout << "Error: Invalid mode provided." << std::endl;
-    }
-
-    return res;
 }
