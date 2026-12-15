@@ -107,6 +107,7 @@
         "min_hits": 3
     },
     "tailgating": {
+        "method": "roi_occupancy",
         "roi": [
             [0.413, 0.449],
             [0.556, 0.449],

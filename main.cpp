@@ -1,6 +1,4 @@
-#include <algorithm>
 #include <iostream>
-#include <set>
 #include <string>
 #include <string_view>
 #include <stdexcept>
@@ -8,6 +6,7 @@
 #include <opencv2/opencv.hpp>
 #include "yolo/openvino_yolo11_det_inference.hpp"
 #include "ByteTrack/BYTETracker.h"
+#include "tailgating/roi_occupancy.hpp"
 #include "utils/functions.hpp"
 #include "utils/point_polygon_test.hpp"
 #include "utils/cv_math.hpp"
@@ -23,114 +22,14 @@ struct DetectResult
     bool is_crossed = false;
 };
 
-namespace
-{
-    constexpr std::size_t tailgating_min_people = 2;
-
-    std::vector<cv::Point> gate_polygon(
-        cv::Size image_size,
-        const std::vector<cv::Point2f> &normalized_roi)
-    {
-        std::vector<cv::Point> polygon;
-        polygon.reserve(normalized_roi.size());
-        for (const auto &point : normalized_roi)
-        {
-            polygon.emplace_back(cvRound(point.x * (image_size.width - 1)), cvRound(point.y * (image_size.height - 1)));
-        }
-        return polygon;
-    }
-
-    bool person_in_gate(const Global::YoloDetectBox &box, const std::vector<cv::Point> &polygon)
-    {
-        return box.class_name == "person" && detect_utils::box_polygon_test(box, polygon) >= 0;
-    }
-
-    void draw_gate_occupancy(
-        cv::Mat &image,
-        const std::vector<cv::Point> &polygon,
-        std::size_t people,
-        const std::string &track_ids = {})
-    {
-        const bool alarm = people >= tailgating_min_people;
-        const cv::Scalar color = alarm ? cv::Scalar(0, 0, 255) : cv::Scalar(0, 255, 0);
-        detect_utils::draw_closed_polygon(image, polygon, color, 3);
-        std::string label = std::string(alarm ? "TAILGATING - " : "") + "People in gate: " + std::to_string(people);
-        if (!track_ids.empty())
-        {
-            label += " | Track IDs: [" + track_ids + "]";
-        }
-        constexpr double default_font_scale = 0.8;
-        constexpr int label_padding = 10;
-        const int text_width = cv::getTextSize(label, cv::FONT_HERSHEY_SIMPLEX, default_font_scale, 2, nullptr).width;
-        const double available_width = std::max(1, image.cols - 2 * label_padding);
-        const double font_scale = default_font_scale * std::min(1.0, available_width / text_width);
-        const auto label_size = cv::getTextSize(label, cv::FONT_HERSHEY_SIMPLEX, font_scale, 2, nullptr);
-        const cv::Point label_origin(
-            std::max(0, image.cols - label_padding - label_size.width),
-            label_padding + label_size.height);
-        cv::putText(image, label, label_origin, cv::FONT_HERSHEY_SIMPLEX, font_scale, cv::Scalar(0, 0, 0), 5, cv::LINE_AA);
-        cv::putText(image, label, label_origin, cv::FONT_HERSHEY_SIMPLEX, font_scale, color, 2, cv::LINE_AA);
-    }
-
-    std::size_t draw_detected_gate_occupancy(
-        cv::Mat &image,
-        const std::vector<Global::YoloDetectBox> &boxes,
-        const std::vector<cv::Point2f> &normalized_roi)
-    {
-        const auto polygon = gate_polygon(image.size(), normalized_roi);
-        const auto people = static_cast<std::size_t>(std::count_if(boxes.begin(), boxes.end(), [&](const auto &box) {
-            return person_in_gate(box, polygon);
-        }));
-        draw_gate_occupancy(image, polygon, people);
-        return people;
-    }
-
-    void show_tracked_gate_occupancy(
-        cv::Mat &frame,
-        const std::vector<Global::YoloDetectBox> &track_boxes,
-        const std::vector<cv::Point2f> &normalized_roi,
-        int frame_number,
-        std::set<std::vector<std::uint64_t>> &reported_groups)
-    {
-        const auto polygon = gate_polygon(frame.size(), normalized_roi);
-        std::vector<std::uint64_t> ids;
-        for (const auto &box : track_boxes)
-        {
-            if (box.track_id != 0 && person_in_gate(box, polygon))
-            {
-                ids.push_back(box.track_id);
-            }
-        }
-        // The group stays the same when the tracker returns the boxes in a different order.
-        std::sort(ids.begin(), ids.end());
-        ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
-
-        std::string track_ids;
-        for (const auto id : ids)
-        {
-            if (!track_ids.empty())
-            {
-                track_ids += ", ";
-            }
-            track_ids += std::to_string(id);
-        }
-        draw_gate_occupancy(frame, polygon, ids.size(), track_ids);
-        if (ids.size() >= tailgating_min_people && reported_groups.insert(ids).second)
-        {
-            std::cout << "Frame " << frame_number << ", people in gate: " << ids.size()
-                      << ", tailgating: ALARM, track IDs: [" << track_ids << "]\n";
-        }
-    }
-}
-
 int predict_image(
     const Global::GereralConfig &config,
     const std::string &image_path,
     bool filter_boxes_by_polygon,
     bool show_windows)
 {
-    const bool tailgating = !config.tailgating_roi.empty();
-    std::string output_path = fs::path(image_path).stem().string() + (tailgating ? "--tailgating.jpg" : "--predict.jpg");
+    const tailgating::RoiOccupancy occupancy(config.tailgating_roi, std::cout);
+    std::string output_path = fs::path(image_path).stem().string() + (occupancy.enabled() ? "--tailgating.jpg" : "--predict.jpg");
     std::cout << "save predict image to " << output_path << std::endl;
 
     cv::Mat image = cv::imread(image_path);
@@ -185,12 +84,7 @@ int predict_image(
     }
 
     detect_utils::draw_detected_object(draw_image, detect_boxes);
-    if (tailgating)
-    {
-        const auto people = draw_detected_gate_occupancy(draw_image, detect_boxes, config.tailgating_roi);
-        std::cout << "People in gate: " << people
-                  << ", tailgating: " << (people >= tailgating_min_people ? "ALARM" : "clear") << '\n';
-    }
+    occupancy.annotate_image(draw_image, detect_boxes);
 
     if (!cv::imwrite(output_path, draw_image))
     {
@@ -210,8 +104,8 @@ int predict_image(
 
 int predict_video(const Global::GereralConfig &config, const std::string &video_path, bool show_windows)
 {
-    const bool tailgating = !config.tailgating_roi.empty();
-    std::string output_path = fs::path(video_path).stem().string() + (tailgating ? "--tailgating.mp4" : "--predict.mp4");
+    tailgating::RoiOccupancy occupancy(config.tailgating_roi, std::cout);
+    std::string output_path = fs::path(video_path).stem().string() + (occupancy.enabled() ? "--tailgating.mp4" : "--predict.mp4");
     std::cout << "save predict video to " << output_path << std::endl;
 
     // 1. 初始化 YOLO 推理
@@ -244,7 +138,6 @@ int predict_video(const Global::GereralConfig &config, const std::string &video_
 
     cv::Mat frame;
     int frame_count = 0;
-    bool previous_alarm = false;
     std::cout << "Start processing video..." << std::endl;
 
     // 4. 循环读取视频帧
@@ -267,17 +160,7 @@ int predict_video(const Global::GereralConfig &config, const std::string &video_
 
         // 将检测框绘制到当前帧上
         detect_utils::draw_detected_object(frame, detect_boxes);
-        if (tailgating)
-        {
-            const auto people = draw_detected_gate_occupancy(frame, detect_boxes, config.tailgating_roi);
-            const bool alarm = people >= tailgating_min_people;
-            if (alarm != previous_alarm)
-            {
-                std::cout << "Frame " << (frame_count + 1) << ", people in gate: " << people
-                          << ", tailgating: " << (alarm ? "ALARM" : "clear") << '\n';
-                previous_alarm = alarm;
-            }
-        }
+        occupancy.annotate_video_frame(frame, detect_boxes, frame_count + 1);
 
         // 将处理后的帧写入输出视频文件
         writer.write(frame);
@@ -318,15 +201,14 @@ int track_video(
     bool enable_line_detection,
     bool show_windows)
 {
-    const bool tailgating = !config.tailgating_roi.empty();
+    tailgating::RoiOccupancy occupancy(config.tailgating_roi, std::cout);
     std::string output_path = fs::path(video_path).stem().string() + "--track" +
                               (enable_multi_class_tracking ? "--in_multi_class" : "--in_single_class") +
-                              (tailgating ? "--tailgating.mp4" : ".mp4");
+                              (occupancy.enabled() ? "--tailgating.mp4" : ".mp4");
     std::cout << "save track video to " << output_path << std::endl;
 
     // 追踪id 和追踪结果
     std::map<std::uint64_t, DetectResult> track_id2track_context;
-    std::set<std::vector<std::uint64_t>> reported_groups;
     size_t detect_box_max_history_len = 30;
 
     // 1. 初始化 YOLO 推理
@@ -652,11 +534,7 @@ int track_video(
 
         // 将检测框绘制到当前帧上
         detect_utils::draw_detected_object(frame, track_boxes);
-
-        if (tailgating)
-        {
-            show_tracked_gate_occupancy(frame, track_boxes, config.tailgating_roi, frame_count + 1, reported_groups);
-        }
+        occupancy.annotate_tracked_frame(frame, track_boxes, frame_count + 1);
 
         if (enable_line_detection)
         {
@@ -723,7 +601,7 @@ namespace
                   << "  --input <path>         Image or video, required except for cv_math\n"
                   << "  --multi-class-tracking  Use one tracker per class (track_video only)\n"
                   << "  --line-detection      Enable line-crossing counts (track_video only)\n"
-                  << "  --tailgating          Alarm with two or more people in the configured ROI (predict_image, predict_video, track_video)\n"
+                  << "  --tailgating          Enable ROI occupancy detection (predict_image, predict_video, track_video)\n"
                   << "  --no-gui              Skip display windows and key waits\n"
                   << "  --help, -h            Show this help\n";
     }
@@ -847,7 +725,7 @@ namespace
         }
         if (options.tailgating && config.tailgating_roi.empty())
         {
-            throw std::invalid_argument("--tailgating requires a valid tailgating.roi in " + options.model_config_path);
+            throw std::invalid_argument("--tailgating requires a valid tailgating configuration in " + options.model_config_path);
         }
         if (!options.tailgating)
         {

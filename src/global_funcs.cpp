@@ -8,6 +8,7 @@
 #include <nlohmann/json.hpp>
 #include "global_vars.hpp"
 #include "global_funcs.hpp"
+#include "tailgating/roi_occupancy.hpp"
 
 namespace Global
 {
@@ -117,13 +118,18 @@ namespace Global
                 }
             }
 
-            if (const auto tailgating = j.find("tailgating"); tailgating != j.end())
+            if (const auto tailgating_config = j.find("tailgating"); tailgating_config != j.end())
             {
-                if (!tailgating->is_object() || !tailgating->contains("roi"))
+                if (!tailgating_config->is_object() || !tailgating_config->contains("roi"))
                 {
                     throw std::invalid_argument("The tailgating object must contain tailgating.roi");
                 }
-                const auto &roi = tailgating->at("roi");
+                if (const auto method = tailgating_config->find("method"); method != tailgating_config->end() &&
+                    (!method->is_string() || method->get_ref<const std::string &>() != tailgating::RoiOccupancy::method_name))
+                {
+                    throw std::invalid_argument("tailgating.method must be \"" + std::string(tailgating::RoiOccupancy::method_name) + "\"");
+                }
+                const auto &roi = tailgating_config->at("roi");
                 if (!roi.is_array() || roi.size() < 3)
                 {
                     throw std::invalid_argument("tailgating.roi must have at least three vertices");

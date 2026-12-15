@@ -1,0 +1,100 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <iosfwd>
+#include <optional>
+#include <set>
+#include <string_view>
+#include <vector>
+#include <opencv2/core.hpp>
+#include "global_vars.hpp"
+
+namespace tailgating
+{
+    /**
+     * @brief 单帧的通道占用结果。
+     * @details 普通检测按人体框计数，跟踪模式按不同的人员 Track ID 计数。
+     */
+    struct OccupancyResult
+    {
+        std::size_t people_count = 0;         ///< 当前帧通道内的人数。
+        std::vector<std::uint64_t> track_ids; ///< 通道内有效的 Track ID，升序且无重复。普通检测时为空。
+
+        /**
+         * @brief 根据当前帧人数判断告警状态。
+         * @retval true 通道内有两人或以上。
+         * @retval false 通道内少于两人。
+         * @note 即使同一组 Track ID 已经记录过告警，当前帧仍按实际人数判断。
+         */
+        bool alarm_active() const;
+    };
+
+    /**
+     * @brief 统计单个通道内的人数，绘制检测结果并记录告警。
+     * @details 人体框的中心落在通道多边形内或边界上时计入人数。每个输入使用一个实例，
+     *          视频帧按播放顺序传入，以维护告警状态和已经记录的 Track ID 组合。
+     */
+    class RoiOccupancy
+    {
+    public:
+        static constexpr std::string_view method_name = "roi_occupancy"; ///< JSON 配置中的方法名。
+
+        /**
+         * @brief 创建区域人数检测器并保存通道区域。
+         * @param[in] normalized_roi 已校验的多边形顶点，沿边界顺序排列。坐标相对于原图左上角
+         *                            归一化到 [0, 1]。空列表表示禁用。
+         * @param[in,out] log 写入人数和告警日志的流，其生命周期须覆盖本实例。
+         */
+        RoiOccupancy(const std::vector<cv::Point2f> &normalized_roi, std::ostream &log);
+
+        /**
+         * @brief 查询区域人数检测是否启用。
+         * @return 配置了通道区域时返回 true，区域为空时返回 false。
+         */
+        bool enabled() const;
+
+        /**
+         * @brief 绘制静态图像的通道区域，并记录人数和告警状态。
+         * @param[in,out] image 原始图像，通道轮廓和标签直接绘制在此图像上。
+         * @param[in] boxes 当前图像中以原图像素坐标表示的检测框。
+         * @return 当前图像的区域占用结果，Track ID 列表为空。禁用时返回 `std::nullopt`。
+         */
+        std::optional<OccupancyResult> annotate_image(cv::Mat &image, const std::vector<Global::YoloDetectBox> &boxes) const;
+
+        /**
+         * @brief 绘制普通视频检测的当前帧人数，并记录告警开始或解除的帧。
+         * @param[in,out] frame 当前视频帧，通道轮廓和标签直接绘制在此帧上。
+         * @param[in] boxes 当前帧中以原图像素坐标表示的检测框。
+         * @param[in] frame_number 当前帧在输入视频中的序号，从 1 开始。
+         * @return 当前帧的区域占用结果，Track ID 列表为空。禁用时返回 `std::nullopt`。
+         */
+        std::optional<OccupancyResult> annotate_video_frame(
+            cv::Mat &frame, const std::vector<Global::YoloDetectBox> &boxes, int frame_number);
+
+        /**
+         * @brief 绘制跟踪视频的当前帧人数和 Track ID。
+         * @details 每组达到告警条件的 Track ID 在同一实例中只记录首次报警帧。
+         * @param[in,out] frame 当前视频帧，通道轮廓和标签直接绘制在此帧上。
+         * @param[in] track_boxes 当前帧中已确认的跟踪框，使用原图像素坐标。ID 为 0 的框不参与计数。
+         * @param[in] frame_number 当前帧在输入视频中的序号，从 1 开始。
+         * @return 当前帧人数及排序去重后的 Track ID。禁用时返回 `std::nullopt`。
+         */
+        std::optional<OccupancyResult> annotate_tracked_frame(
+            cv::Mat &frame, const std::vector<Global::YoloDetectBox> &track_boxes, int frame_number);
+
+    private:
+        /**
+         * @brief 统计原始检测框并绘制区域人数。调用前须确认检测器已启用。
+         * @param[in,out] image 当前图像或视频帧，直接叠加通道轮廓和标签。
+         * @param[in] boxes 当前图像中以原图像素坐标表示的检测框。
+         * @return 区域人数结果，Track ID 列表为空。
+         */
+        OccupancyResult draw_detected_occupancy(cv::Mat &image, const std::vector<Global::YoloDetectBox> &boxes) const;
+
+        std::vector<cv::Point2f> normalized_roi_;
+        std::ostream &log_;
+        bool previous_alarm_ = false;                          ///< 普通视频上一帧的告警状态。
+        std::set<std::vector<std::uint64_t>> reported_groups_; ///< 已记录告警的有序 Track ID 组合。
+    };
+}

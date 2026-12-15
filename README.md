@@ -55,7 +55,7 @@ Set-Location out/build/x64-release
 
 ### 尾随检测
 
-在 `predict_image`、`predict_video` 或 `track_video` 加上 `--tailgating`。程序逐帧统计框中心落在通道区域内或边界上的 `person`。达到两人即显示红色告警，降到一人或无人时恢复。图片在终端显示人数和结果，`predict_video` 在告警开始或解除时打印从 1 开始的帧号。输出文件以 `--tailgating.jpg` 或 `--tailgating.mp4` 结尾。
+在 `predict_image`、`predict_video` 或 `track_video` 加上 `--tailgating`。默认方法为区域人数检测（`roi_occupancy`），逐帧统计框中心落在通道区域内或边界上的 `person`。达到两人即显示红色告警，降到一人或无人时恢复。图片在终端显示人数和结果，`predict_video` 在告警开始或解除时打印从 1 开始的帧号。输出文件以 `--tailgating.jpg` 或 `--tailgating.mp4` 结尾。
 
 `track_video` 统计已确认的人员轨迹，并在画面上显示区域内的 Track ID。每段视频中，一组不同的 ID 首次同时出现在通道内时，终端记录帧号和该组 ID。比如 `[7, 12]` 告警后，即使这组 ID 离开再回来也只记一次。若区域内随后出现 `[7, 12, 18]`，会记录这组新组合。该选项可与按类别跟踪或过线计数同时使用。
 
@@ -71,7 +71,7 @@ Set-Location out/build/x64-release
 
 读取时优先使用整个 `detect` 对象。缺少 `detect` 时，程序从顶层读取旧版检测参数，因此现有的无版本号配置可以继续使用。
 
-使用 `--tailgating` 时须配置 `tailgating.roi`。该字段是通道多边形沿边界依次排列的顶点，至少三个。每个顶点是 `[x, y]`，坐标从原图左上角起归一化到 `[0, 1]`。示例配置对应测试素材画面中央的宽通道。换用其他通道或机位时需重新标定，区域应排除入口排队区和相邻通道。
+使用 `--tailgating` 时须配置 `tailgating.roi`。`tailgating.method` 可省略，默认值为 `roi_occupancy`，也是目前支持的方法。区域顶点沿通道多边形的边界依次排列，至少三个。每个顶点是 `[x, y]`，坐标从原图左上角起归一化到 `[0, 1]`。示例配置对应测试素材画面中央的宽通道。换用其他通道或机位时需重新标定，区域应排除入口排队区和相邻通道。
 
 ## 参考
 
