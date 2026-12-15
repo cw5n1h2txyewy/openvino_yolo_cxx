@@ -83,7 +83,7 @@ namespace detect_utils
         const cv::Point2d &segment2_start,
         const cv::Point2d &segment2_end);
 
-    void test_segments_intersect();
+    void test_segments_intersect(bool show_windows = true);
 
     enum class CoordSystem
     {
@@ -103,7 +103,7 @@ namespace detect_utils
         const cv::Point2d &segment_end,
         const CoordSystem coord_system = CoordSystem::OpenCV);
 
-    void test_calc_segment_angle();
+    void test_calc_segment_angle(bool show_windows = true);
 
     /**
      * @brief 计算点 point 绕旋转中心 rotation_center 旋转后的新坐标
@@ -119,7 +119,7 @@ namespace detect_utils
         const double rotation_angle,
         const CoordSystem coord_system = CoordSystem::OpenCV);
 
-    void test_calc_rotated_point();
+    void test_calc_rotated_point(bool show_windows = true);
 
     enum class PerpendicularBasePoint
     {
@@ -158,7 +158,7 @@ namespace detect_utils
         const PerpendicularDirection direction = PerpendicularDirection::Left,
         const double length = 1.0);
 
-    void test_calc_perpendicular_line();
+    void test_calc_perpendicular_line(bool show_windows = true);
 }
 
 #endif // CV_MATH_HPP

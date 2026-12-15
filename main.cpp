@@ -22,7 +22,11 @@ struct DetectResult
     bool is_crossed = false;
 };
 
-int predict_image(const Global::GereralConfig &config, const std::string &image_path, bool filter_boxes_by_polygon = false)
+int predict_image(
+    const Global::GereralConfig &config,
+    const std::string &image_path,
+    bool filter_boxes_by_polygon,
+    bool show_windows)
 {
     std::string output_path = fs::path(image_path).stem().string() + "--predict.jpg";
     std::cout << "save predict image to " << output_path << std::endl;
@@ -83,14 +87,16 @@ int predict_image(const Global::GereralConfig &config, const std::string &image_
     cv::imwrite(output_path, draw_image);
     std::cout << "Image processing complete. Output saved to: " << output_path << std::endl;
 
-    // Display the image with the detections
-    cv::imshow("draw_image", draw_image);
-    cv::waitKey(0);
+    if (show_windows)
+    {
+        cv::imshow("draw_image", draw_image);
+        cv::waitKey(0);
+    }
 
     return 0;
 }
 
-int predict_video(const Global::GereralConfig &config, const std::string &video_path)
+int predict_video(const Global::GereralConfig &config, const std::string &video_path, bool show_windows)
 {
     std::string output_path = fs::path(video_path).stem().string() + "--predict.mp4";
     std::cout << "save predict video to " << output_path << std::endl;
@@ -151,13 +157,14 @@ int predict_video(const Global::GereralConfig &config, const std::string &video_
         // 将处理后的帧写入输出视频文件
         writer.write(frame);
 
-        // 实时显示处理过程 (可选)
-        cv::imshow("Video Inference", frame);
-        // 按下 ESC 键 (ASCII: 27) 可以提前终止处理，等待时间为1ms
-        if (cv::waitKey(1) == 27)
+        if (show_windows)
         {
-            std::cout << "Video processing interrupted by user." << std::endl;
-            break;
+            cv::imshow("Video Inference", frame);
+            if (cv::waitKey(1) == 27)
+            {
+                std::cout << "Video processing interrupted by user." << std::endl;
+                break;
+            }
         }
 
         frame_count++;
@@ -170,7 +177,10 @@ int predict_video(const Global::GereralConfig &config, const std::string &video_
     // 5. 释放资源
     cap.release();
     writer.release();
-    cv::destroyAllWindows();
+    if (show_windows)
+    {
+        cv::destroyAllWindows();
+    }
 
     std::cout << "Video processing complete. Output saved to: " << output_path << std::endl;
     return 0;
@@ -179,8 +189,9 @@ int predict_video(const Global::GereralConfig &config, const std::string &video_
 int track_video(
     const Global::GereralConfig &config,
     const std::string &video_path,
-    bool enable_multi_class_tracking = true,
-    bool enable_line_detection = false)
+    bool enable_multi_class_tracking,
+    bool enable_line_detection,
+    bool show_windows)
 {
     std::string output_path = fs::path(video_path).stem().string() + "--track" + (enable_multi_class_tracking ? "--in_multi_class" : "--in_single_class") + ".mp4";
     std::cout << "save track video to " << output_path << std::endl;
@@ -525,13 +536,14 @@ int track_video(
         // 将处理后的帧写入输出视频文件
         writer.write(frame);
 
-        // 实时显示处理过程 (可选)
-        cv::imshow("Video Inference", frame);
-        // 按下 ESC 键 (ASCII: 27) 可以提前终止处理，等待时间为1ms
-        if (cv::waitKey(1) == 27)
+        if (show_windows)
         {
-            std::cout << "Video processing interrupted by user." << std::endl;
-            break;
+            cv::imshow("Video Inference", frame);
+            if (cv::waitKey(1) == 27)
+            {
+                std::cout << "Video processing interrupted by user." << std::endl;
+                break;
+            }
         }
 
         frame_count++;
@@ -546,7 +558,10 @@ int track_video(
     // 6. 释放资源
     cap.release();
     writer.release();
-    cv::destroyAllWindows();
+    if (show_windows)
+    {
+        cv::destroyAllWindows();
+    }
 
     std::cout << "Video processing complete. Output saved to: " << output_path << std::endl;
     return 0;
@@ -561,11 +576,21 @@ int main(int argc, char *argv[])
     std::cout << "    for track video, usage: " << argv[0] << " track_video <model_config_path> <video_path> <0 or 1:enable_multi_class_tracking> <0 or 1:enable_line_detection>" << std::endl;
     std::cout << "    for filter boxes by polygon(default box), usage: " << argv[0] << " filter_boxes <model_config_path> <image_path>" << std::endl;
     std::cout << "    for test cv math functions, usage: " << argv[0] << " cv_math" << std::endl;
+    std::cout << "    append --no-gui to any command to skip display windows and key waits." << std::endl;
     std::cout << "============================================================" << std::endl;
 
     // std::cout << "argc: " << argc << std::endl;
     // std::cout << "program name: " << argv[0] << std::endl;
     std::vector<std::string> args(argv, argv + argc);
+    const bool show_windows = args.size() <= 1 || args.back() != "--no-gui";
+    if (!show_windows)
+    {
+        args.pop_back();
+    }
+    if (args.size() <= 1)
+    {
+        return -1;
+    }
 
     std::string mode = args[1];
     std::string config_path;
@@ -589,11 +614,11 @@ int main(int argc, char *argv[])
     int res = 0;
     if (mode == "predict_image")
     {
-        res = predict_image(config, image_path);
+        res = predict_image(config, image_path, false, show_windows);
     }
     else if (mode == "predict_video")
     {
-        res = predict_video(config, image_path);
+        res = predict_video(config, image_path, show_windows);
     }
     else if (mode == "track_video")
     {
@@ -607,22 +632,22 @@ int main(int argc, char *argv[])
         {
             enable_line_detection = std::stoi(args[5]);
         }
-        res = track_video(config, image_path, enable_multi_class_tracking, enable_line_detection);
+        res = track_video(config, image_path, enable_multi_class_tracking, enable_line_detection, show_windows);
     }
     else if (mode == "filter_boxes")
     {
-        detect_utils::test_filter_boxes_by_polygon();
-        detect_utils::test_calc_polygons_iou();
-        res = predict_image(config, image_path, true);
+        detect_utils::test_filter_boxes_by_polygon(show_windows);
+        detect_utils::test_calc_polygons_iou(show_windows);
+        res = predict_image(config, image_path, true, show_windows);
     }
     else if (mode == "cv_math")
     {
         detect_utils::test_calc_point_distance();
         detect_utils::test_calc_segment_point_distance();
-        detect_utils::test_segments_intersect();
-        detect_utils::test_calc_segment_angle();
-        detect_utils::test_calc_rotated_point();
-        detect_utils::test_calc_perpendicular_line();
+        detect_utils::test_segments_intersect(show_windows);
+        detect_utils::test_calc_segment_angle(show_windows);
+        detect_utils::test_calc_rotated_point(show_windows);
+        detect_utils::test_calc_perpendicular_line(show_windows);
         res = 0;
     }
     else

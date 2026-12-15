@@ -232,7 +232,7 @@ namespace detect_utils
         return false;
     }
 
-    void test_segments_intersect()
+    void test_segments_intersect(bool show_windows)
     {
         std::cout << "===================== test_calc_polygons_iou =====================" << std::endl;
 
@@ -287,8 +287,11 @@ namespace detect_utils
         cv::imwrite("test_segments_intersect.jpg", test_img);
         std::cout << "Saved test_segments_intersect.jpg" << std::endl;
 
-        cv::imshow("test_segments_intersect", test_img);
-        cv::waitKey(0);
+        if (show_windows)
+        {
+            cv::imshow("test_segments_intersect", test_img);
+            cv::waitKey(0);
+        }
 
         std::cout << "===================== test_calc_polygons_iou =====================" << std::endl
                   << std::endl;
@@ -334,7 +337,7 @@ namespace detect_utils
         return angle;
     }
 
-    void test_calc_segment_angle()
+    void test_calc_segment_angle(bool show_windows)
     {
         std::cout << "===================== test_calc_segment_angle =========" << std::endl;
 
@@ -418,8 +421,11 @@ namespace detect_utils
         cv::imwrite("test_calc_segment_angle.jpg", test_img);
         std::cout << "Saved test_calc_segment_angle.jpg" << std::endl;
 
-        cv::imshow("test_calc_segment_angle", test_img);
-        cv::waitKey(0);
+        if (show_windows)
+        {
+            cv::imshow("test_calc_segment_angle", test_img);
+            cv::waitKey(0);
+        }
 
         std::cout << "===================== test_calc_segment_angle =========" << std::endl
                   << std::endl;
@@ -469,7 +475,7 @@ namespace detect_utils
             rotation_center.y + rotated_dy};
     }
 
-    void test_calc_rotated_point()
+    void test_calc_rotated_point(bool show_windows)
     {
         std::cout << "===================== test_calc_rotated_point =====================" << std::endl;
 
@@ -565,8 +571,11 @@ namespace detect_utils
         cv::imwrite("test_calc_rotated_point.jpg", test_img);
         std::cout << "Saved test_calc_rotated_point.jpg" << std::endl;
 
-        cv::imshow("test_calc_rotated_point", test_img);
-        cv::waitKey(0);
+        if (show_windows)
+        {
+            cv::imshow("test_calc_rotated_point", test_img);
+            cv::waitKey(0);
+        }
 
         std::cout << "===================== test_calc_rotated_point =====================" << std::endl
                   << std::endl;
@@ -648,7 +657,7 @@ namespace detect_utils
             cv::Point2d(base_point.x + offset_x, base_point.y + offset_y)};
     }
 
-    void test_calc_perpendicular_line()
+    void test_calc_perpendicular_line(bool show_windows)
     {
         std::cout << "===================== test_calc_perpendicular_line =====================" << std::endl;
 
@@ -811,8 +820,11 @@ namespace detect_utils
         cv::imwrite("test_calc_perpendicular_line.jpg", test_img);
         std::cout << "Saved test_calc_perpendicular_line.jpg" << std::endl;
 
-        cv::imshow("test_calc_perpendicular_line", test_img);
-        cv::waitKey(0);
+        if (show_windows)
+        {
+            cv::imshow("test_calc_perpendicular_line", test_img);
+            cv::waitKey(0);
+        }
 
         std::cout << "===================== test_calc_perpendicular_line =====================" << std::endl
                   << std::endl;

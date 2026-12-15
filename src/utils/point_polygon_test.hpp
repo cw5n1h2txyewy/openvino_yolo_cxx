@@ -89,9 +89,9 @@ namespace detect_utils
         const cv::Scalar &color = {0, 255, 255},
         const int thickness = 2);
 
-    void test_filter_boxes_by_polygon();
+    void test_filter_boxes_by_polygon(bool show_windows = true);
 
-    void test_calc_polygons_iou();
+    void test_calc_polygons_iou(bool show_windows = true);
 }
 
 #endif // POINT_POLYGON_TEST_HPP
