@@ -28,7 +28,7 @@ $env:Path = "C:\cxx\opencv\build\x64\vc16\bin;$env:Path"
 
 ## 运行
 
-下面的命令从 `out/build/x64-release` 执行。[示例配置](models/metadata.json) 中的相对 `model_path` 从进程工作目录解析。输出也写入该目录。
+下面的命令从 `out/build/x64-release` 执行。[示例配置](models/metadata.json) 中的相对 `detect.model_path` 从进程工作目录解析。输出也写入该目录。
 
 ```powershell
 Set-Location out/build/x64-release
@@ -52,6 +52,12 @@ Set-Location out/build/x64-release
 | `track_video` | 默认共用一个跟踪器，输出后缀为 `--track--in_single_class.mp4`。加 `--multi-class-tracking` 后按类别分别跟踪，输出后缀为 `--track--in_multi_class.mp4`。加 `--line-detection` 开启过线计数，检测线坐标在 [main.cpp](main.cpp) 中。 |
 | `filter_boxes` | 生成多边形筛选和重叠演示图，再将多边形筛选应用到输入图片，输出 `<输入文件名>--predict.jpg`。 |
 | `cv_math` | 运行几何示例，打印计算结果并生成 `test_*.jpg`。 |
+
+## 模型配置
+
+新版 JSON 在顶层使用 `"version": 2` 标记格式版本，检测参数放在 `detect` 对象中，跟踪参数放在同级的 `track` 对象中。输入尺寸 `detect.imgsz` 的顺序是 `[高度, 宽度]`。
+
+读取时优先使用整个 `detect` 对象。缺少 `detect` 时，程序从顶层读取旧版检测参数，因此现有的无版本号配置可以继续使用。
 
 ## 参考
 

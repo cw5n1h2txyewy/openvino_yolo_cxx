@@ -2,6 +2,7 @@
 #include <vector>
 #include <map>
 #include <fstream>
+#include <stdexcept>
 #include <opencv2/opencv.hpp>
 #include <nlohmann/json.hpp>
 #include "global_vars.hpp"
@@ -23,15 +24,23 @@ namespace Global
             ifs >> j;
             ifs.close();
 
-            if (j.contains("model_path"))
+            // 旧配置将检测字段放在顶层，新配置统一从 detect 读取。
+            const auto detect_section = j.find("detect");
+            const auto &detect = detect_section == j.end() ? j : *detect_section;
+            if (!detect.is_object())
             {
-                config.detect_config.model_path = j["model_path"].get<std::string>();
+                throw std::invalid_argument("Detection configuration must be a JSON object");
+            }
+
+            if (detect.contains("model_path"))
+            {
+                config.detect_config.model_path = detect["model_path"].get<std::string>();
                 std::cout << "model_path: " << config.detect_config.model_path << std::endl;
             }
-            if (j.contains("imgsz"))
+            if (detect.contains("imgsz"))
             {
                 // [height, width]
-                std::vector<int> imgsz = j["imgsz"].get<std::vector<int>>();
+                std::vector<int> imgsz = detect["imgsz"].get<std::vector<int>>();
                 if (imgsz.size() == 2)
                 {
                     config.detect_config.model_input_shape.width = imgsz[1];
@@ -39,21 +48,21 @@ namespace Global
                 }
                 std::cout << "imgsz height: " << config.detect_config.model_input_shape.height << ", width: " << config.detect_config.model_input_shape.width << std::endl;
             }
-            if (j.contains("conf_threshold"))
+            if (detect.contains("conf_threshold"))
             {
-                config.detect_config.conf_threshold = j["conf_threshold"].get<float>();
+                config.detect_config.conf_threshold = detect["conf_threshold"].get<float>();
                 std::cout << "conf_threshold: " << config.detect_config.conf_threshold << std::endl;
             }
-            if (j.contains("nms_threshold"))
+            if (detect.contains("nms_threshold"))
             {
-                config.detect_config.nms_threshold = j["nms_threshold"].get<float>();
+                config.detect_config.nms_threshold = detect["nms_threshold"].get<float>();
                 std::cout << "nms_threshold: " << config.detect_config.nms_threshold << std::endl;
             }
-            if (j.contains("names"))
+            if (detect.contains("names"))
             {
                 config.detect_config.classes.clear();
                 std::cout << "id2names: " << std::endl;
-                for (auto &item : j["names"].items())
+                for (const auto &item : detect["names"].items())
                 {
                     int id = std::stoi(item.key());
                     std::string name = item.value().get<std::string>();
