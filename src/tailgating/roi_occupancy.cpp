@@ -4,6 +4,7 @@
 #include <ostream>
 #include <string>
 #include <opencv2/imgproc.hpp>
+#include "global_vars.hpp"
 #include "utils/point_polygon_test.hpp"
 
 namespace tailgating

@@ -1,0 +1,328 @@
+#include "tailgating/passage_timing.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <stdexcept>
+#include <opencv2/imgproc.hpp>
+#include "global_vars.hpp"
+#include "utils/cv_math.hpp"
+#include "utils/point_polygon_test.hpp"
+
+namespace tailgating
+{
+    namespace
+    {
+        /**
+         * @brief 求观测线段与有限参考线的交点比例。
+         * @param[in] line 参考线的两个端点。
+         * @param[in] from 上一次观测位置。
+         * @param[in] to 当前观测位置。
+         * @return 交点沿观测线段的比例，平行或未相交时为空。
+         */
+        std::optional<double> crossing_fraction(
+            const PassageLine &line, const cv::Point2d &from, const cv::Point2d &to)
+        {
+            const auto &a = line[0];
+            const auto &b = line[1];
+            const double from_side = detect_utils::cross(a, b, from);
+            const double to_side = detect_utils::cross(a, b, to);
+            if (from_side == to_side)
+            {
+                return std::nullopt;
+            }
+            const double fraction = from_side / (from_side - to_side);
+            if (fraction < 0.0 || fraction > 1.0)
+            {
+                return std::nullopt;
+            }
+
+            // 检查有限线段的端点范围，避免把穿越延长线当作过线。
+            const auto edge = b - a;
+            const auto relative = from + (to - from) * fraction - a;
+            const double along_edge = relative.dot(edge) / edge.dot(edge);
+            if (along_edge < -1e-9 || along_edge > 1.0 + 1e-9)
+            {
+                return std::nullopt;
+            }
+            return fraction;
+        }
+
+        /**
+         * @brief 查找从参考线上游到下游的实际穿线位置。
+         * @param[in] line 归一化参考线。
+         * @param[in] axis 从入口指向出口的通行轴。
+         * @param[in] from 上一次观测位置。
+         * @param[in] to 当前观测位置。
+         * @param[in] pixel_scale 用于将归一化位移转换为像素位移的比例。
+         * @return 正向穿线比例，反向、仅触线或未穿线时为空。
+         */
+        std::optional<double> forward_crossing(
+            const PassageLine &line, const PassageLine &axis,
+            const cv::Point2d &from, const cv::Point2d &to, const cv::Point2d &pixel_scale)
+        {
+            const auto direction = axis[1] - axis[0];
+            const auto motion = to - from;
+            const cv::Point2d pixel_direction{direction.x * pixel_scale.x, direction.y * pixel_scale.y};
+            const cv::Point2d pixel_motion{motion.x * pixel_scale.x, motion.y * pixel_scale.y};
+            const double downstream = (line[1] - line[0]).cross(direction);
+            const double from_side = detect_utils::cross(line[0], line[1], from);
+            const double to_side = detect_utils::cross(line[0], line[1], to);
+            if (pixel_motion.dot(pixel_direction) <= 0.0 ||
+                from_side * downstream > 0.0 || to_side * downstream <= 0.0)
+            {
+                return std::nullopt;
+            }
+            return crossing_fraction(line, from, to);
+        }
+
+        /**
+         * @brief 在几何图元旁绘制带暗色描边的标签。
+         * @param[in,out] frame 待叠加的原图。
+         * @param[in] label 和配置字段对应的名称。
+         * @param[in] anchor 标签基线的首选起点，使用原图像素坐标。
+         * @param[in] color 与几何图元一致的颜色。
+         */
+        void draw_geometry_label(
+            cv::Mat &frame, const char *label, cv::Point anchor, const cv::Scalar &color)
+        {
+            constexpr int padding = 4;
+            constexpr int font = cv::FONT_HERSHEY_SIMPLEX;
+            const double scale = std::clamp(frame.cols / 1600.0, 0.48, 0.85);
+            int baseline = 0;
+            const auto size = cv::getTextSize(label, font, scale, 1, &baseline);
+            const int minimum_y = size.height + padding;
+            const cv::Point origin{
+                std::clamp(anchor.x, padding, std::max(padding, frame.cols - size.width - padding)),
+                std::clamp(anchor.y, minimum_y, std::max(minimum_y, frame.rows - baseline - padding))};
+            cv::putText(frame, label, origin, font, scale, cv::Scalar(0, 0, 0), 4, cv::LINE_AA);
+            cv::putText(frame, label, origin, font, scale, color, 1, cv::LINE_AA);
+        }
+    }
+
+    PassageTiming::PassageTiming(PassageTimingConfig config) : config_(std::move(config)) {}
+
+    PassageTiming::EventTimes PassageTiming::observe_events(
+        const Observation &previous, const Observation &current, const cv::Point2d &pixel_scale) const
+    {
+        EventTimes events{};
+        const auto &roi = this->config_.tracking_roi;
+        const bool was_inside = cv::pointPolygonTest(roi, previous.point, false) >= 0;
+        const bool is_inside = cv::pointPolygonTest(roi, current.point, false) >= 0;
+
+        if (!was_inside && is_inside)
+        {
+            std::optional<double> entry;
+            for (std::size_t index = 0; index < roi.size(); ++index)
+            {
+                const PassageLine edge{roi[index], roi[(index + 1) % roi.size()]};
+                if (const auto crossing = crossing_fraction(edge, previous.point, current.point))
+                {
+                    // 若轨迹线段多次切入凹多边形，采用进入当前所在部分的交点。
+                    if (!entry || *crossing > *entry)
+                    {
+                        entry = crossing;
+                    }
+                }
+            }
+            if (entry)
+            {
+                events[static_cast<std::size_t>(PassageEvent::roi_enter)] =
+                    std::lerp(previous.seconds, current.seconds, *entry);
+            }
+        }
+
+        for (const auto &[event, line] : this->config_.lines)
+        {
+            if (event == PassageEvent::roi_exit && (!was_inside || is_inside))
+            {
+                continue;
+            }
+            if (const auto crossing = forward_crossing(
+                    line, this->config_.passage_axis, previous.point, current.point, pixel_scale))
+            {
+                const auto point = previous.point + (current.point - previous.point) * *crossing;
+                if (event == PassageEvent::roi_exit || cv::pointPolygonTest(roi, point, true) >= -1e-6)
+                {
+                    // 用相邻观测的时间戳插值，估算两次观测之间的过线时刻。
+                    events[static_cast<std::size_t>(event)] =
+                        std::lerp(previous.seconds, current.seconds, *crossing);
+                }
+            }
+        }
+        return events;
+    }
+
+    std::vector<PassageTimingCandidate> PassageTiming::match_candidates(double timestamp_seconds)
+    {
+        std::map<SessionPair, std::vector<PassageTimeMatch>> matches;
+        const double oldest = timestamp_seconds - this->config_.history_duration;
+        for (const auto &rule : this->config_.rules)
+        {
+            const auto previous_index = static_cast<std::size_t>(rule.previous_event);
+            const auto current_index = static_cast<std::size_t>(rule.current_event);
+            std::vector<std::pair<double, std::uint64_t>> ordered;
+            for (const auto &[id, session] : this->sessions_)
+            {
+                const auto &time = session.events[current_index];
+                if (time && *time >= oldest)
+                {
+                    ordered.emplace_back(*time, id);
+                }
+            }
+            std::sort(ordered.begin(), ordered.end());
+
+            for (std::size_t index = 1; index < ordered.size(); ++index)
+            {
+                const auto previous_id = ordered[index - 1].second;
+                const auto [current_time, current_id] = ordered[index];
+                const auto &previous = this->sessions_.at(previous_id);
+                const auto &previous_time = previous.events[previous_index];
+                // 跨事件规则可等到前人的参考事件出现后再比较，保留实际的有符号时间差。
+                if (previous.track_id != this->sessions_.at(current_id).track_id &&
+                    previous_time && *previous_time >= oldest &&
+                    current_time - *previous_time < rule.min_interval)
+                {
+                    matches[{previous_id, current_id}].push_back({rule.name, *previous_time, current_time});
+                }
+            }
+        }
+
+        std::vector<PassageTimingCandidate> candidates;
+        for (auto &[pair, evidence] : matches)
+        {
+            // all 模式等待全部规则得到命中证据，缺失事件保留为未知。
+            if ((!this->config_.require_all || evidence.size() == this->config_.rules.size()) &&
+                this->reported_pairs_.insert(pair).second)
+            {
+                const auto [previous, current] = pair;
+                candidates.push_back({previous, current, this->sessions_.at(previous).track_id,
+                                      this->sessions_.at(current).track_id, std::move(evidence)});
+            }
+        }
+        return candidates;
+    }
+
+    std::vector<PassageTimingCandidate> PassageTiming::detect_tracked_frame(
+        cv::Size image_size, const std::vector<Global::YoloDetectBox> &track_boxes, double timestamp_seconds)
+    {
+        if (image_size.width < 2 || image_size.height < 2 || !std::isfinite(timestamp_seconds) ||
+            timestamp_seconds < 0 || (this->last_timestamp_ && timestamp_seconds <= *this->last_timestamp_))
+        {
+            throw std::invalid_argument("Passage timing requires a valid frame size and increasing frame timestamps");
+        }
+        this->last_timestamp_ = timestamp_seconds;
+        std::erase_if(this->observations_, [&](const auto &item) {
+            return timestamp_seconds - item.second.seconds > this->config_.max_sample_gap;
+        });
+        std::erase_if(this->sessions_, [&](const auto &item) {
+            return timestamp_seconds - item.second.last_event_seconds > this->config_.history_duration;
+        });
+        std::erase_if(this->reported_pairs_, [&](const auto &pair) {
+            return !this->sessions_.contains(pair.first) || !this->sessions_.contains(pair.second);
+        });
+
+        const cv::Point2d pixel_scale{static_cast<double>(image_size.width - 1), static_cast<double>(image_size.height - 1)};
+        bool events_changed = false;
+        for (const auto &box : track_boxes)
+        {
+            if (box.class_name != "person" || box.track_id == 0)
+            {
+                continue;
+            }
+            const cv::Point2d point{
+                (static_cast<double>(box.left) + box.right) * 0.5 / pixel_scale.x,
+                (static_cast<double>(box.top) + box.bottom) * 0.5 / pixel_scale.y};
+            const auto [sample, first_observation] =
+                this->observations_.try_emplace(box.track_id, Observation{point, timestamp_seconds});
+            auto &previous = sample->second;
+            if (first_observation || previous.seconds == timestamp_seconds)
+            {
+                continue;
+            }
+
+            Observation current{point, timestamp_seconds, previous.session_id};
+            const auto events = observe_events(previous, current, pixel_scale);
+            if (std::any_of(events.begin(), events.end(), [](const auto &time) { return time.has_value(); }))
+            {
+                if (!this->sessions_.contains(current.session_id))
+                {
+                    current.session_id = this->next_session_id_++;
+                    this->sessions_.emplace(current.session_id, Session{box.track_id, timestamp_seconds});
+                }
+                auto &session = this->sessions_.at(current.session_id);
+                for (std::size_t index = 0; index < events.size(); ++index)
+                {
+                    // 同一次通行只记录每个事件的首次命中，避免抖动重复累计。
+                    if (events[index] && !session.events[index])
+                    {
+                        session.events[index] = events[index];
+                        session.last_event_seconds = timestamp_seconds;
+                        events_changed = true;
+                    }
+                }
+            }
+            if (cv::pointPolygonTest(this->config_.tracking_roi, point, false) < 0)
+            {
+                current.session_id = 0;
+            }
+            previous = current;
+        }
+        return events_changed ? match_candidates(timestamp_seconds) : std::vector<PassageTimingCandidate>{};
+    }
+
+    void PassageTiming::draw_occupancy(cv::Mat &frame, const std::vector<PassageTimingCandidate> &candidates) const
+    {
+        const auto pixel = [&](const cv::Point2d &point) {
+            return cv::Point(cvRound(point.x * (frame.cols - 1)), cvRound(point.y * (frame.rows - 1)));
+        };
+        std::vector<cv::Point> roi;
+        roi.reserve(this->config_.tracking_roi.size());
+        for (const auto &point : this->config_.tracking_roi)
+        {
+            roi.push_back(pixel(point));
+        }
+        const cv::Scalar color = candidates.empty() ? cv::Scalar(0, 200, 255) : cv::Scalar(0, 0, 255);
+        detect_utils::draw_closed_polygon(frame, roi, color, 2);
+        draw_geometry_label(frame, "tracking_roi", cv::boundingRect(roi).tl() + cv::Point(0, -8), color);
+
+        const auto axis_start = pixel(this->config_.passage_axis[0]);
+        const auto axis_end = pixel(this->config_.passage_axis[1]);
+        const cv::Scalar axis_color(255, 170, 245);
+        cv::arrowedLine(frame, axis_start, axis_end, axis_color, 2, cv::LINE_AA, 0, 0.08);
+        draw_geometry_label(frame, "passage_axis", (axis_start + axis_end) / 2 + cv::Point(8, -5), axis_color);
+
+        /// 参考线的事件、显示名称和绘制颜色。
+        struct LineStyle
+        {
+            PassageEvent event;
+            const char *label;
+            cv::Scalar color;
+        };
+        const std::array<LineStyle, 4> reference_lines{{
+            {PassageEvent::entry_cross, "L1 entry", {255, 225, 70}},
+            {PassageEvent::pass_cross, "L2 pass", {50, 180, 255}},
+            {PassageEvent::exit_cross, "L3 exit", {100, 255, 100}},
+            {PassageEvent::roi_exit, "roi_exit_edge", {255, 150, 110}},
+        }};
+        for (const auto &[event, label, line_color] : reference_lines)
+        {
+            if (const auto line = this->config_.lines.find(event); line != this->config_.lines.end())
+            {
+                const auto start = pixel(line->second[0]);
+                const auto end = pixel(line->second[1]);
+                cv::line(frame, start, end, line_color, 2, cv::LINE_AA);
+                const auto right = start.x > end.x ? start : end;
+                draw_geometry_label(frame, label, right + cv::Point(8, 5), line_color);
+            }
+        }
+        if (!candidates.empty())
+        {
+            const std::string label = "Passage timing candidates: " + std::to_string(candidates.size());
+            constexpr double font_scale = 0.7;
+            constexpr int padding = 10;
+            const auto size = cv::getTextSize(label, cv::FONT_HERSHEY_SIMPLEX, font_scale, 2, nullptr);
+            const cv::Point origin(std::max(0, frame.cols - size.width - padding), size.height + padding);
+            cv::putText(frame, label, origin, cv::FONT_HERSHEY_SIMPLEX, font_scale, color, 2, cv::LINE_AA);
+        }
+    }
+}

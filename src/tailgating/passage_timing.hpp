@@ -1,0 +1,149 @@
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <map>
+#include <optional>
+#include <set>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+#include <opencv2/core.hpp>
+
+namespace Global
+{
+    struct YoloDetectBox;
+}
+
+namespace tailgating
+{
+    /// 可作为通行时间差参考的事件。
+    enum class PassageEvent { roi_enter, entry_cross, pass_cross, exit_cross, roi_exit, count };
+
+    using PassageLine = std::array<cv::Point2d, 2>;
+
+    /// 比较前后两次通行会话的参考事件。
+    struct PassageTimeRule
+    {
+        std::string name;
+        PassageEvent previous_event;
+        PassageEvent current_event;
+        double min_interval; ///< 小于此秒数时命中。
+    };
+
+    /**
+     * @brief 单个通道的时间差检测配置。
+     * @details 几何位置使用原图归一化坐标，时间使用秒。规则列表只包含启用项。
+     */
+    struct PassageTimingConfig
+    {
+        std::vector<cv::Point2f> tracking_roi;
+        PassageLine passage_axis;
+        std::map<PassageEvent, PassageLine> lines;
+        std::vector<PassageTimeRule> rules;
+        bool require_all = false;
+        double history_duration = 10.0;
+        double max_sample_gap = 0.3;
+    };
+
+    /// 一条命中的时间差规则及其参考事件时间。
+    struct PassageTimeMatch
+    {
+        std::string rule_name;
+        double previous_seconds;
+        double current_seconds;
+
+        /// 返回后人事件时间减去前人事件时间。
+        double interval_seconds() const { return this->current_seconds - this->previous_seconds; }
+    };
+
+    /// 一对独立通行会话的疑似尾随候选。
+    struct PassageTimingCandidate
+    {
+        std::uint64_t previous_session_id;
+        std::uint64_t current_session_id;
+        std::uint64_t previous_track_id;
+        std::uint64_t current_track_id;
+        std::vector<PassageTimeMatch> matches;
+    };
+
+    /**
+     * @brief 从已确认的人体轨迹提取通行事件，并按时间差生成疑似尾随候选。
+     * @details 每段视频创建一个实例。检测结果可直接使用，也可传给绘制接口。
+     */
+    class PassageTiming
+    {
+    public:
+        static constexpr std::string_view method_name = "passage_timing";
+
+        /**
+         * @brief 创建单通道检测器。
+         * @param[in] config 已校验的通道几何和时间差规则。
+         */
+        explicit PassageTiming(PassageTimingConfig config);
+
+        /**
+         * @brief 处理当前帧并更新通行会话。
+         * @param[in] image_size 原图尺寸，宽和高至少为两个像素。
+         * @param[in] track_boxes 当前帧在原图像素坐标中的已确认跟踪框。
+         * @param[in] timestamp_seconds 取到当前帧时的单调时间戳，单位为秒，须逐帧严格递增。
+         * @return 本帧首次命中的候选，每对会话最多返回一次。
+         * @throws std::invalid_argument 原图尺寸无效或时间戳无效及未递增。
+         */
+        std::vector<PassageTimingCandidate> detect_tracked_frame(
+            cv::Size image_size, const std::vector<Global::YoloDetectBox> &track_boxes,
+            double timestamp_seconds);
+
+        /**
+         * @brief 绘制并标注通道轮廓、通行轴、参考线和 ROI 出口边，显示当前帧的候选标记。
+         * @param[in,out] frame 待叠加的原图。
+         * @param[in] candidates 此帧的时间差候选。
+         */
+        void draw_occupancy(cv::Mat &frame, const std::vector<PassageTimingCandidate> &candidates) const;
+
+    private:
+        using EventTimes = std::array<std::optional<double>, static_cast<std::size_t>(PassageEvent::count)>;
+        using SessionPair = std::pair<std::uint64_t, std::uint64_t>;
+
+        /// 同一轨迹的最近一次观察。
+        struct Observation
+        {
+            cv::Point2d point;
+            double seconds;
+            std::uint64_t session_id = 0;
+        };
+
+        /// 可供后续帧匹配的单次通行事件。
+        struct Session
+        {
+            std::uint64_t track_id;
+            double last_event_seconds;
+            EventTimes events{};
+        };
+
+        /**
+         * @brief 从相邻观测中提取已证实的通行事件。
+         * @param[in] previous 上一次观测。
+         * @param[in] current 本次观测。
+         * @param[in] pixel_scale 用于将归一化位移转换为像素位移的比例。
+         * @return 各参考事件的插值时刻，未观察到的事件为空。
+         */
+        EventTimes observe_events(
+            const Observation &previous, const Observation &current, const cv::Point2d &pixel_scale) const;
+
+        /**
+         * @brief 按各规则的当前参考事件顺序匹配相邻会话。
+         * @param[in] timestamp_seconds 当前帧的时间戳。
+         * @return 通过规则融合且此前尚未报告的候选。
+         */
+        std::vector<PassageTimingCandidate> match_candidates(double timestamp_seconds);
+
+        PassageTimingConfig config_;
+        std::map<std::uint64_t, Observation> observations_;
+        std::map<std::uint64_t, Session> sessions_;
+        std::set<SessionPair> reported_pairs_;
+        std::uint64_t next_session_id_ = 1;
+        std::optional<double> last_timestamp_;
+    };
+}

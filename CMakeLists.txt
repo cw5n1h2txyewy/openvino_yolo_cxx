@@ -71,6 +71,8 @@ set(SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/yolo/openvino_yolo11_det_inference.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/global_funcs.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/tailgating/roi_occupancy.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/tailgating/passage_timing.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/tailgating/passage_timing_config.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/utils/functions.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/utils/point_polygon_test.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/utils/cv_math.cpp

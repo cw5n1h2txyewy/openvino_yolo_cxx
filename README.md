@@ -55,9 +55,12 @@ Set-Location out/build/x64-release
 
 ### 尾随检测
 
-在 `predict_image`、`predict_video` 或 `track_video` 加上 `--tailgating`。默认方法为区域人数检测（`roi_occupancy`），逐帧统计框中心落在通道区域内或边界上的 `person`。达到两人即显示红色告警，降到一人或无人时恢复。图片在终端显示人数和结果，`predict_video` 在告警开始或解除时打印从 1 开始的帧号。输出文件以 `--tailgating.jpg` 或 `--tailgating.mp4` 结尾。
+用 `--tailgating` 启用尾随检测，由模型配置的 `tailgating.method` 选择方法。示例配置选择 `roi_occupancy`。将它改为 `passage_timing` 后，使用下面的 `track_video` 命令。
 
-`track_video` 统计已确认的人员轨迹，并在画面上显示区域内的 Track ID。每段视频中，一组不同的 ID 首次同时出现在通道内时，终端记录帧号和该组 ID。比如 `[7, 12]` 告警后，即使这组 ID 离开再回来也只记一次。若区域内随后出现 `[7, 12, 18]`，会记录这组新组合。该选项可与按类别跟踪或过线计数同时使用。
+| 方法 | 运行模式 | 判定依据 |
+| --- | --- | --- |
+| [区域人数检测](#区域人数检测) `roi_occupancy` | `predict_image`、`predict_video`、`track_video` | 同一帧内，通道区域中有两人或以上时告警。 |
+| [通行事件时间差](#通行事件时间差) `passage_timing` | `track_video` | 相邻通行会话的参考事件满足时间差条件时，记录疑似尾随候选。 |
 
 ```powershell
 .\main.exe --mode predict_image --tailgating --no-gui --model-config ..\..\..\models\metadata.json --input "..\..\..\images\tailgating-detection\record_20261026_134816.mp4_20261215_142559.469.jpg"
@@ -67,11 +70,277 @@ Set-Location out/build/x64-release
 
 ## 模型配置
 
-新版 JSON 在顶层使用 `"version": 2` 标记格式版本，检测参数放在 `detect` 对象中，跟踪参数放在同级的 `track` 对象中。输入尺寸 `detect.imgsz` 的顺序是 `[高度, 宽度]`。
+本节末尾附有[完整的 metadata.json](#完整的-metadatajson)，可直接复制使用。[仓库配置文件](models/metadata.json)
 
-读取时优先使用整个 `detect` 对象。缺少 `detect` 时，程序从顶层读取旧版检测参数，因此现有的无版本号配置可以继续使用。
+| 顶层字段 | 作用 |
+| --- | --- |
+| `version` | 配置结构的版本标记。示例中的 `2` 对应顶层使用 `detect`、`track` 和 `tailgating` 分组的结构。 |
+| `detect` | 模型路径、输入尺寸、类别映射和检测阈值。 |
+| `track` | ByteTrack 的轨迹匹配、确认与失联保留参数。 |
+| `tailgating` | 尾随检测的方法选择和各方法独立的配置。 |
 
-使用 `--tailgating` 时须配置 `tailgating.roi`。`tailgating.method` 可省略，默认值为 `roi_occupancy`，也是目前支持的方法。区域顶点沿通道多边形的边界依次排列，至少三个。每个顶点是 `[x, y]`，坐标从原图左上角起归一化到 `[0, 1]`。示例配置对应测试素材画面中央的宽通道。换用其他通道或机位时需重新标定，区域应排除入口排队区和相邻通道。
+读取检测参数时优先使用 `detect` 对象。缺少该对象时，程序从顶层读取旧版检测参数。
+
+### 目标检测参数
+
+| `detect` 下的字段 | 作用 |
+| --- | --- |
+| `model_path` | OpenVINO 读取的模型路径。示例指向 YOLO11n ONNX 模型。相对路径从进程工作目录解析，例如从 `out/build/x64-release` 运行时，`../../../models/yolo11n.onnx` 指向仓库的 `models` 目录。 |
+| `conf_threshold` | 检测框置信度门槛。后处理保留分数大于该值的框，再执行 NMS。跟踪器只能使用送入它的检测框。 |
+| `nms_threshold` | 非极大值抑制的 IoU 阈值。较低的值更容易抑制重叠框，较高的值会保留更多彼此重叠的框。 |
+| `imgsz` | `[高度, 宽度]`，单位为像素。动态输入模型按该尺寸重设输入形状，固定输入模型使用模型本身的尺寸。 |
+| `names` | 模型输出类别编号到名称的映射，JSON 键是类别编号的字符串形式。画面标签和按类别跟踪使用这份映射，尾随检测使用名为 `person` 的类别。 |
+| `stride` | 导出模型的步幅标记，示例为 `32` 像素。 |
+| `task` | 模型任务标记，示例 `detect` 表示目标检测。 |
+| `batch` | 导出模型的批大小，示例为 `1`。 |
+| `channels` | 导出模型的输入通道数，示例为 `3`，对应彩色输入。 |
+| `end2end` | 导出模型的端到端标记。示例为 `false`，C++ 程序在推理后执行 NMS。 |
+
+`stride`、`task`、`batch`、`channels` 和 `end2end` 是模型导出的描述字段。程序的配置解析读取表中的模型路径、输入尺寸、类别映射和两个检测阈值。
+
+### ByteTrack 跟踪参数
+
+这些参数用于 `track_video`。置信度阈值用于给检测框分组和建立轨迹，匹配阈值则是**允许的匹配代价上限**。第一轮和未确认轨迹轮使用 `1 - IoU × 检测置信度`，低分框匹配轮使用 `1 - IoU`。匹配阈值越大，允许的匹配代价越高。
+
+| `track` 下的字段 | 作用 |
+| --- | --- |
+| `max_time_lost` | 已丢失轨迹保留的最大帧数。在这段时间内重新匹配到目标时可继续使用原 Track ID，超过后移除轨迹。 |
+| `track_high_thresh` | 高分框的置信度下限。达到该值的框参与第一轮匹配。 |
+| `track_low_thresh` | 低分框的置信度下限。分数达到该值且低于 `track_high_thresh` 的框，可在第二轮补配尚未匹配的活跃轨迹。 |
+| `new_track_thresh` | 新建轨迹的置信度下限。候选来自前几轮剩余的高分框。 |
+| `high_match_thresh` | 第一轮匹配的代价上限，用于将高分框关联到已确认轨迹，包括仍保留的丢失轨迹。 |
+| `low_match_thresh` | 第二轮匹配的代价上限，用于将低分框关联到第一轮未匹配的活跃轨迹。 |
+| `unconfirmed_match_thresh` | 未确认轨迹与剩余高分框匹配的代价上限。 |
+| `min_hits` | 新轨迹确认前所需的命中次数，初次检测计一次。确认后分配 Track ID，并将该轨迹输出给跟踪和尾随逻辑。 |
+
+检测后处理先应用 `detect.conf_threshold`，再把结果交给 ByteTrack。示例中检测门槛和低分框下限均为 `0.2`，高分框下限和新建轨迹门槛均为 `0.3`。在 `passage_timing` 中，`trajectory.max_sample_gap` 和 `time_detection.history_duration` 按取帧时间以秒计算，ByteTrack 的 `max_time_lost` 按跟踪帧数计算。
+
+### 尾随方法选择
+
+`--tailgating` 需要模型配置中的 `tailgating` 对象。`method` 必填，值为 `roi_occupancy` 或 `passage_timing`。程序只读取并校验同名配置对象，切换时修改 `method` 即可。[示例配置](models/metadata.json)
+
+两种方法的几何字段都以原图左上角为原点。`[x, y]` 分别是归一化的横纵坐标，取值为 `[0, 1]`。示例坐标对应测试画面中央的宽通道，换机位或通道时需重新标定。
+
+### 区域人数检测
+
+逐帧统计中心落在通道多边形内或边界上的 `person`。达到两人时，通道轮廓和标签显示红色，人数降到一人或无人时恢复。两人是代码中的固定告警阈值。
+
+| `tailgating.roi_occupancy` 下的字段 | 作用 |
+| --- | --- |
+| `roi` | 通道内部的多边形。至少提供三个沿边界依次排列的顶点，多边形须有非零面积。 |
+
+图片模式在终端输出人数和状态。普通视频模式仅在告警开始或解除时输出帧号和人数，帧号从 1 开始。跟踪模式按不同的 Track ID 计数，在画面中显示区域内的 ID，并为每组完整 ID 记录一次告警。例如 `[7, 12]` 重新进入仍是同组，`[7, 12, 18]` 会记录新的告警。输出文件以 `--tailgating.jpg` 或 `--tailgating.mp4` 结尾。
+
+### 通行事件时间差
+
+使用已确认的人体轨迹，以框中心作为定位点。程序在成功读取每帧后、推理前采集单调系统时间戳，并用这些时间戳插值计算过线时刻。离线处理视频时，事件时间差反映程序取帧的实际间隔，会随处理速度变化。规则命中后，每对通行会话输出一次 `CANDIDATE`，包含帧号、前后 Track ID、命中规则和时间差。输出视频以 `--passage_timing.mp4` 结尾。
+
+#### 通道几何和轨迹
+
+以下字段均位于 `tailgating.passage_timing` 下。视频中会标出 `tracking_roi`、`passage_axis`、已配置的 L1／L2／L3 和 `roi_exit_edge`。通行轴箭头指向出口。参考线的端点须处于观测区内或边界上，且参考线须横跨通行方向。启用规则引用某个过线事件时，须配置对应参考线。
+
+| 字段 | 作用 |
+| --- | --- |
+| `geometry.tracking_roi` | 通道观测区多边形，至少三个依次排列的顶点，面积须大于零。用于判断进入、离开及通道内的过线。 |
+| `geometry.passage_axis.start` / `end` | 通行轴的入口端和出口端，使用两个不同的点。从 `start` 到 `end` 定义正向。 |
+| `geometry.lines.entry` | L1 入口线，两个端点组成一条有限线段。正向穿越产生 `entry_cross`。 |
+| `geometry.lines.pass` | L2 判定线，两个端点组成一条有限线段。正向穿越产生 `pass_cross`。 |
+| `geometry.lines.exit` | L3 出口参考线，两个端点组成一条有限线段。正向穿越产生 `exit_cross`。 |
+| `geometry.roi_exit_edge` | 观测区出口边的起点索引，从 0 开始。出口边连接该顶点和下一个顶点，最后一个顶点连接第一个。正向穿出该边产生 `roi_exit`，启用引用此事件的规则时必填。 |
+| `trajectory.max_sample_gap` | 两次轨迹观测可用来插值过线的最大间隔，单位为秒，须大于零。默认 `0.3`，超过此值的轨迹间隔跳过插值。 |
+
+`roi_enter` 表示目标从观测区外进入区内，人员可从任意边进入。`entry_cross` 表示目标正向穿过 L1 参考线。启用的规则引用 `entry_cross` 时才需要配置 L1。L1、L2 和 L3 各自生成通行事件。
+
+##### L3 参考线与 ROI 出口边
+
+- `lines.exit` 定义 L3。人员中心正向穿过这条线时便产生 `exit_cross`，适合比较两人通过同一出口参考线的间隔。
+- `roi_exit_edge` 指定观测区的哪一条边是出口。人员中心沿通行方向穿过该边、从区域内到达区域外时产生 `roi_exit`，适合比较两人实际从出口离开观测区的间隔。指定出口边可以区分正向离开、侧向离开和入口折返。
+
+示例中 L3 位于 `y = 0.851`。`roi_exit_edge: 2` 指向索引为 `2` 的顶点，也就是列表中的第三个顶点。它与第四个顶点组成 `y = 0.905` 处的观测区下边。人员可能已经穿过 L3，此时仍在观测区内。
+
+示例启用的是 L2–L2 和 L3–L3 时间差规则，因此可以省略 `roi_exit_edge`。当启用的规则将 `roi_exit` 用作前方或后方参考事件时，这个字段才是必填项。[示例配置](models/metadata.json)
+
+#### 时间差规则
+
+| `tailgating.passage_timing.time_detection` 下的字段 | 作用 |
+| --- | --- |
+| `enabled` | 是否生成时间差候选，默认 `true`。设为 `false` 时仍可在视频中查看通道和参考线。 |
+| `rule_mode` | `any`（默认）表示同一对会话至少命中一条启用规则即可，`all` 表示同一对会话须命中全部启用规则。 |
+| `history_duration` | 参与匹配的事件向前保留多久，单位为秒，须大于零。默认 `10.0`。 |
+| `rules` | 规则数组。开启时间差检测时至少提供一条启用的规则。 |
+| `rules[].name` | 日志中的规则名。启用的规则名称须非空且唯一。 |
+| `rules[].enabled` | 是否启用该规则，默认 `true`。 |
+| `rules[].previous_event` | 前方通行会话的参考事件。可选 `roi_enter`、`entry_cross`、`pass_cross`、`exit_cross` 或 `roi_exit`。 |
+| `rules[].current_event` | 后方通行会话的参考事件，取值同上。每条规则按此事件的发生顺序配对相邻会话。 |
+| `rules[].min_interval` | 时间差阈值，单位为秒。后方参考事件的时间减去前方参考事件的时间，结果严格小于此值时命中。 |
+
+示例配置启用 `pass_interval`（L2–L2）和 `exit_interval`（L3–L3），阈值均为 1 秒。示例中的 `passage_overlap`（前方 L3、后方 L2）初始为关闭，启用后可用 0 秒阈值判断后方人员过 L2 时前方人员是否仍未过 L3。此时算出的时间差为负。参考事件缺失时等待后续观测，直到记录到事件或超出历史窗口。[示例规则](models/metadata.json)
+
+### 完整的 metadata.json
+
+```json
+{
+    "version": 2,
+    "detect": {
+        "stride": 32,
+        "task": "detect",
+        "model_path": "../../../models/yolo11n.onnx",
+        "conf_threshold": 0.2,
+        "nms_threshold": 0.5,
+        "batch": 1,
+        "imgsz": [
+            640,
+            640
+        ],
+        "names": {
+            "0": "person",
+            "1": "bicycle",
+            "2": "car",
+            "3": "motorcycle",
+            "4": "airplane",
+            "5": "bus",
+            "6": "train",
+            "7": "truck",
+            "8": "boat",
+            "9": "traffic light",
+            "10": "fire hydrant",
+            "11": "stop sign",
+            "12": "parking meter",
+            "13": "bench",
+            "14": "bird",
+            "15": "cat",
+            "16": "dog",
+            "17": "horse",
+            "18": "sheep",
+            "19": "cow",
+            "20": "elephant",
+            "21": "bear",
+            "22": "zebra",
+            "23": "giraffe",
+            "24": "backpack",
+            "25": "umbrella",
+            "26": "handbag",
+            "27": "tie",
+            "28": "suitcase",
+            "29": "frisbee",
+            "30": "skis",
+            "31": "snowboard",
+            "32": "sports ball",
+            "33": "kite",
+            "34": "baseball bat",
+            "35": "baseball glove",
+            "36": "skateboard",
+            "37": "surfboard",
+            "38": "tennis racket",
+            "39": "bottle",
+            "40": "wine glass",
+            "41": "cup",
+            "42": "fork",
+            "43": "knife",
+            "44": "spoon",
+            "45": "bowl",
+            "46": "banana",
+            "47": "apple",
+            "48": "sandwich",
+            "49": "orange",
+            "50": "broccoli",
+            "51": "carrot",
+            "52": "hot dog",
+            "53": "pizza",
+            "54": "donut",
+            "55": "cake",
+            "56": "chair",
+            "57": "couch",
+            "58": "potted plant",
+            "59": "bed",
+            "60": "dining table",
+            "61": "toilet",
+            "62": "tv",
+            "63": "laptop",
+            "64": "mouse",
+            "65": "remote",
+            "66": "keyboard",
+            "67": "cell phone",
+            "68": "microwave",
+            "69": "oven",
+            "70": "toaster",
+            "71": "sink",
+            "72": "refrigerator",
+            "73": "book",
+            "74": "clock",
+            "75": "vase",
+            "76": "scissors",
+            "77": "teddy bear",
+            "78": "hair drier",
+            "79": "toothbrush"
+        },
+        "channels": 3,
+        "end2end": false
+    },
+    "track": {
+        "max_time_lost": 60,
+        "track_high_thresh": 0.3,
+        "track_low_thresh": 0.2,
+        "new_track_thresh": 0.3,
+        "high_match_thresh": 0.8,
+        "low_match_thresh": 0.5,
+        "unconfirmed_match_thresh": 0.8,
+        "min_hits": 3
+    },
+    "tailgating": {
+        "method": "roi_occupancy",
+        "roi_occupancy": {
+            "roi": [
+                [0.413, 0.449],
+                [0.556, 0.449],
+                [0.558, 0.857],
+                [0.406, 0.857]
+            ]
+        },
+        "passage_timing": {
+            "geometry": {
+                "tracking_roi": [[0.410, 0.405], [0.557, 0.405], [0.559, 0.905], [0.406, 0.905]],
+                "passage_axis": {"start": [0.484, 0.440], "end": [0.484, 0.855]},
+                "lines": {
+                    "entry": [[0.415, 0.455], [0.553, 0.455]],
+                    "pass": [[0.415, 0.675], [0.554, 0.675]],
+                    "exit": [[0.413, 0.851], [0.555, 0.851]]
+                },
+                "roi_exit_edge": 2
+            },
+            "trajectory": {"max_sample_gap": 0.3},
+            "time_detection": {
+                "enabled": true,
+                "rule_mode": "any",
+                "history_duration": 10.0,
+                "rules": [
+                    {
+                        "name": "pass_interval",
+                        "enabled": true,
+                        "previous_event": "pass_cross",
+                        "current_event": "pass_cross",
+                        "min_interval": 1.0
+                    },
+                    {
+                        "name": "exit_interval",
+                        "enabled": true,
+                        "previous_event": "exit_cross",
+                        "current_event": "exit_cross",
+                        "min_interval": 1.0
+                    },
+                    {
+                        "name": "passage_overlap",
+                        "enabled": false,
+                        "previous_event": "exit_cross",
+                        "current_event": "pass_cross",
+                        "min_interval": 0.0
+                    }
+                ]
+            }
+        }
+    }
+}
+```
 
 ## 参考
 

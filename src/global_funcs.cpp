@@ -9,6 +9,7 @@
 #include "global_vars.hpp"
 #include "global_funcs.hpp"
 #include "tailgating/roi_occupancy.hpp"
+#include "tailgating/passage_timing_config.hpp"
 
 namespace Global
 {
@@ -120,42 +121,64 @@ namespace Global
 
             if (const auto tailgating_config = j.find("tailgating"); tailgating_config != j.end())
             {
-                if (!tailgating_config->is_object() || !tailgating_config->contains("roi"))
+                if (!tailgating_config->is_object())
                 {
-                    throw std::invalid_argument("The tailgating object must contain tailgating.roi");
+                    throw std::invalid_argument("tailgating must be an object");
                 }
-                if (const auto method = tailgating_config->find("method"); method != tailgating_config->end() &&
-                    (!method->is_string() || method->get_ref<const std::string &>() != tailgating::RoiOccupancy::method_name))
+                const auto method_field = tailgating_config->find("method");
+                if (method_field == tailgating_config->end() || !method_field->is_string())
                 {
-                    throw std::invalid_argument("tailgating.method must be \"" + std::string(tailgating::RoiOccupancy::method_name) + "\"");
+                    throw std::invalid_argument("tailgating.method must be a string");
                 }
-                const auto &roi = tailgating_config->at("roi");
-                if (!roi.is_array() || roi.size() < 3)
+                const auto &method = method_field->get_ref<const std::string &>();
+                if (method != tailgating::RoiOccupancy::method_name && method != tailgating::PassageTiming::method_name)
                 {
-                    throw std::invalid_argument("tailgating.roi must have at least three vertices");
+                    throw std::invalid_argument("tailgating.method must be roi_occupancy or passage_timing");
                 }
-                std::vector<cv::Point2f> vertices;
-                vertices.reserve(roi.size());
-                for (const auto &vertex : roi)
+                const auto settings = tailgating_config->find(method);
+                if (settings == tailgating_config->end() || !settings->is_object())
                 {
-                    if (!vertex.is_array() || vertex.size() != 2 ||
-                        !vertex[0].is_number() || !vertex[1].is_number())
+                    throw std::invalid_argument("tailgating." + method + " must be a configuration object");
+                }
+
+                if (method == tailgating::PassageTiming::method_name)
+                {
+                    config.passage_timing = tailgating::read_passage_timing_config(*settings);
+                }
+                else
+                {
+                    if (!settings->contains("roi"))
                     {
-                        throw std::invalid_argument("Each tailgating.roi vertex must be an [x, y] pair");
+                        throw std::invalid_argument("tailgating.roi_occupancy.roi is required");
                     }
-                    const auto x = vertex[0].get<double>();
-                    const auto y = vertex[1].get<double>();
-                    if (x < 0.0 || x > 1.0 || y < 0.0 || y > 1.0)
+                    const auto &roi = settings->at("roi");
+                    if (!roi.is_array() || roi.size() < 3)
                     {
-                        throw std::invalid_argument("tailgating.roi coordinates must be in [0, 1]");
+                        throw std::invalid_argument("tailgating.roi_occupancy.roi must have at least three vertices");
                     }
-                    vertices.emplace_back(static_cast<float>(x), static_cast<float>(y));
+                    std::vector<cv::Point2f> vertices;
+                    vertices.reserve(roi.size());
+                    for (const auto &vertex : roi)
+                    {
+                        if (!vertex.is_array() || vertex.size() != 2 ||
+                            !vertex[0].is_number() || !vertex[1].is_number())
+                        {
+                            throw std::invalid_argument("Each tailgating.roi_occupancy.roi vertex must be an [x, y] pair");
+                        }
+                        const auto x = vertex[0].get<double>();
+                        const auto y = vertex[1].get<double>();
+                        if (x < 0.0 || x > 1.0 || y < 0.0 || y > 1.0)
+                        {
+                            throw std::invalid_argument("tailgating.roi_occupancy.roi coordinates must be in [0, 1]");
+                        }
+                        vertices.emplace_back(static_cast<float>(x), static_cast<float>(y));
+                    }
+                    if (cv::contourArea(vertices) == 0.0)
+                    {
+                        throw std::invalid_argument("tailgating.roi_occupancy.roi must enclose a nonzero area");
+                    }
+                    config.roi_occupancy = tailgating::RoiOccupancyConfig{std::move(vertices)};
                 }
-                if (cv::contourArea(vertices) == 0.0)
-                {
-                    throw std::invalid_argument("tailgating.roi must enclose a nonzero area");
-                }
-                config.tailgating_roi = std::move(vertices);
             }
 
             std::cout << "read config from: " << config_path << " success" << std::endl;

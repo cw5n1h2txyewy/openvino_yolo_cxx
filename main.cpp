@@ -1,4 +1,7 @@
+#include <algorithm>
+#include <chrono>
 #include <iostream>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <stdexcept>
@@ -7,6 +10,7 @@
 #include "yolo/openvino_yolo11_det_inference.hpp"
 #include "ByteTrack/BYTETracker.h"
 #include "tailgating/roi_occupancy.hpp"
+#include "tailgating/passage_timing.hpp"
 #include "utils/functions.hpp"
 #include "utils/point_polygon_test.hpp"
 #include "utils/cv_math.hpp"
@@ -28,8 +32,12 @@ int predict_image(
     bool filter_boxes_by_polygon,
     bool show_windows)
 {
-    const tailgating::RoiOccupancy occupancy(config.tailgating_roi, &std::cout);
-    std::string output_path = fs::path(image_path).stem().string() + (occupancy.enabled() ? "--tailgating.jpg" : "--predict.jpg");
+    std::optional<tailgating::RoiOccupancy> occupancy;
+    if (config.roi_occupancy)
+    {
+        occupancy.emplace(config.roi_occupancy->roi, &std::cout);
+    }
+    std::string output_path = fs::path(image_path).stem().string() + (occupancy ? "--tailgating.jpg" : "--predict.jpg");
     std::cout << "save predict image to " << output_path << std::endl;
 
     cv::Mat image = cv::imread(image_path);
@@ -84,9 +92,9 @@ int predict_image(
     }
 
     detect_utils::draw_detected_object(draw_image, detect_boxes);
-    if (const auto result = occupancy.detect_image(draw_image.size(), detect_boxes))
+    if (const auto result = occupancy ? occupancy->detect_image(draw_image.size(), detect_boxes) : std::nullopt)
     {
-        occupancy.draw_occupancy(draw_image, *result);
+        occupancy->draw_occupancy(draw_image, *result);
     }
 
     if (!cv::imwrite(output_path, draw_image))
@@ -107,8 +115,12 @@ int predict_image(
 
 int predict_video(const Global::GereralConfig &config, const std::string &video_path, bool show_windows)
 {
-    tailgating::RoiOccupancy occupancy(config.tailgating_roi, &std::cout);
-    std::string output_path = fs::path(video_path).stem().string() + (occupancy.enabled() ? "--tailgating.mp4" : "--predict.mp4");
+    std::optional<tailgating::RoiOccupancy> occupancy;
+    if (config.roi_occupancy)
+    {
+        occupancy.emplace(config.roi_occupancy->roi, &std::cout);
+    }
+    std::string output_path = fs::path(video_path).stem().string() + (occupancy ? "--tailgating.mp4" : "--predict.mp4");
     std::cout << "save predict video to " << output_path << std::endl;
 
     // 1. 初始化 YOLO 推理
@@ -163,9 +175,11 @@ int predict_video(const Global::GereralConfig &config, const std::string &video_
 
         // 将检测框绘制到当前帧上
         detect_utils::draw_detected_object(frame, detect_boxes);
-        if (const auto result = occupancy.detect_video_frame(frame.size(), detect_boxes, frame_count + 1))
+        if (const auto result = occupancy
+                ? occupancy->detect_video_frame(frame.size(), detect_boxes, frame_count + 1)
+                : std::nullopt)
         {
-            occupancy.draw_occupancy(frame, *result);
+            occupancy->draw_occupancy(frame, *result);
         }
 
         // 将处理后的帧写入输出视频文件
@@ -207,10 +221,20 @@ int track_video(
     bool enable_line_detection,
     bool show_windows)
 {
-    tailgating::RoiOccupancy occupancy(config.tailgating_roi, &std::cout);
+    std::optional<tailgating::RoiOccupancy> occupancy;
+    std::optional<tailgating::PassageTiming> passage_timing;
+    if (config.passage_timing)
+    {
+        passage_timing.emplace(*config.passage_timing);
+    }
+    else if (config.roi_occupancy)
+    {
+        occupancy.emplace(config.roi_occupancy->roi, &std::cout);
+    }
+    const auto tailgating_suffix = passage_timing ? "--passage_timing" : (occupancy ? "--tailgating" : "");
     std::string output_path = fs::path(video_path).stem().string() + "--track" +
                               (enable_multi_class_tracking ? "--in_multi_class" : "--in_single_class") +
-                              (occupancy.enabled() ? "--tailgating.mp4" : ".mp4");
+                              tailgating_suffix + ".mp4";
     std::cout << "save track video to " << output_path << std::endl;
 
     // 追踪id 和追踪结果
@@ -305,6 +329,9 @@ int track_video(
 
     cv::Mat frame;
     int frame_count = 0;
+    using FrameClock = std::chrono::steady_clock;
+    const auto stream_start = FrameClock::now();
+    auto frame_timestamp = stream_start;
     std::cout << "Start processing video..." << std::endl;
 
     // 5. 循环读取视频帧
@@ -313,6 +340,11 @@ int track_video(
         if (frame.empty())
         {
             break; // 视频结束
+        }
+        if (passage_timing)
+        {
+            // 取帧后立即计时，保证同一时钟刻度内取得的帧也有递增的时间戳。
+            frame_timestamp = std::max(FrameClock::now(), frame_timestamp + FrameClock::duration{1});
         }
 
         // 进行目标检测
@@ -540,9 +572,27 @@ int track_video(
 
         // 将检测框绘制到当前帧上
         detect_utils::draw_detected_object(frame, track_boxes);
-        if (const auto result = occupancy.detect_tracked_frame(frame.size(), track_boxes, frame_count + 1))
+        if (passage_timing)
         {
-            occupancy.draw_occupancy(frame, *result);
+            const double seconds = std::chrono::duration<double>(frame_timestamp - stream_start).count();
+            const auto candidates = passage_timing->detect_tracked_frame(frame.size(), track_boxes, seconds);
+            for (const auto &candidate : candidates)
+            {
+                std::cout << "Frame " << frame_count + 1 << ", tailgating: CANDIDATE, track IDs: ["
+                          << candidate.previous_track_id << ", " << candidate.current_track_id << "]";
+                for (const auto &match : candidate.matches)
+                {
+                    std::cout << ", " << match.rule_name << ": " << match.interval_seconds() << " s";
+                }
+                std::cout << '\n';
+            }
+            passage_timing->draw_occupancy(frame, candidates);
+        }
+        else if (const auto result = occupancy
+                     ? occupancy->detect_tracked_frame(frame.size(), track_boxes, frame_count + 1)
+                     : std::nullopt)
+        {
+            occupancy->draw_occupancy(frame, *result);
         }
 
         if (enable_line_detection)
@@ -610,7 +660,7 @@ namespace
                   << "  --input <path>         Image or video, required except for cv_math\n"
                   << "  --multi-class-tracking  Use one tracker per class (track_video only)\n"
                   << "  --line-detection      Enable line-crossing counts (track_video only)\n"
-                  << "  --tailgating          Enable ROI occupancy detection (predict_image, predict_video, track_video)\n"
+                  << "  --tailgating          Enable configured tailgating detection (passage_timing requires track_video)\n"
                   << "  --no-gui              Skip display windows and key waits\n"
                   << "  --help, -h            Show this help\n";
     }
@@ -732,13 +782,18 @@ namespace
         {
             throw std::runtime_error("Missing model_path in configuration: " + options.model_config_path);
         }
-        if (options.tailgating && config.tailgating_roi.empty())
+        if (options.tailgating && !config.roi_occupancy && !config.passage_timing)
         {
             throw std::invalid_argument("--tailgating requires a valid tailgating configuration in " + options.model_config_path);
         }
+        if (options.tailgating && config.passage_timing && mode != "track_video")
+        {
+            throw std::invalid_argument("passage_timing requires --mode track_video");
+        }
         if (!options.tailgating)
         {
-            config.tailgating_roi.clear();
+            config.roi_occupancy.reset();
+            config.passage_timing.reset();
         }
         if (image_mode)
         {

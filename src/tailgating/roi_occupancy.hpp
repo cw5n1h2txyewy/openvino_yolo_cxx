@@ -8,10 +8,20 @@
 #include <string_view>
 #include <vector>
 #include <opencv2/core.hpp>
-#include "global_vars.hpp"
+
+namespace Global
+{
+    struct YoloDetectBox;
+}
 
 namespace tailgating
 {
+    /// 区域人数检测的通道配置。
+    struct RoiOccupancyConfig
+    {
+        std::vector<cv::Point2f> roi; ///< 沿边界排列的归一化原图坐标。
+    };
+
     /**
      * @brief 单帧的通道占用结果。
      * @details 普通检测按人体框计数，跟踪模式按不同的人员 Track ID 计数。
