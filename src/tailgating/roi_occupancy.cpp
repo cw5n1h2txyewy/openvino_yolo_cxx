@@ -37,12 +37,14 @@ namespace tailgating
          * @brief 判断一个检测框是否应计入通道人数。
          * @param[in] box 以原图像素坐标表示的目标检测框。
          * @param[in] polygon 通道多边形的像素顶点。
-         * @retval true 检测框类别为 `person`，且框中心位于多边形内或边界上。
-         * @retval false 检测框属于其他类别，或框中心位于多边形外。
+         * @param[in] anchor 人体框内的计数定位点。
+         * @retval true 检测框类别为 `person`，且定位点位于多边形内或边界上。
+         * @retval false 检测框属于其他类别，或定位点位于多边形外。
          */
-        bool person_in_gate(const Global::YoloDetectBox &box, const std::vector<cv::Point> &polygon)
+        bool person_in_gate(
+            const Global::YoloDetectBox &box, const std::vector<cv::Point> &polygon, detect_utils::BoxAnchor anchor)
         {
-            return box.class_name == "person" && detect_utils::box_polygon_test(box, polygon) >= 0;
+            return box.class_name == "person" && detect_utils::box_polygon_test(box, polygon, anchor) >= 0;
         }
 
         /**
@@ -70,8 +72,9 @@ namespace tailgating
         return this->people_count >= minimum_people;
     }
 
-    RoiOccupancy::RoiOccupancy(const std::vector<cv::Point2f> &normalized_roi, std::ostream *log)
-        : normalized_roi_(normalized_roi), log_(log)
+    RoiOccupancy::RoiOccupancy(
+        const std::vector<cv::Point2f> &normalized_roi, std::ostream *log, detect_utils::BoxAnchor anchor)
+        : normalized_roi_(normalized_roi), anchor_(anchor), log_(log)
     {
     }
 
@@ -87,7 +90,7 @@ namespace tailgating
         const auto polygon = gate_polygon(image_size, this->normalized_roi_);
         OccupancyResult result;
         result.people_count = static_cast<std::size_t>(std::count_if(boxes.begin(), boxes.end(), [&](const auto &box) {
-            return person_in_gate(box, polygon);
+            return person_in_gate(box, polygon, this->anchor_);
         }));
         return result;
     }
@@ -146,7 +149,7 @@ namespace tailgating
         auto &ids = result.track_ids;
         for (const auto &box : track_boxes)
         {
-            if (box.track_id != 0 && person_in_gate(box, polygon))
+            if (box.track_id != 0 && person_in_gate(box, polygon, this->anchor_))
             {
                 ids.push_back(box.track_id);
             }

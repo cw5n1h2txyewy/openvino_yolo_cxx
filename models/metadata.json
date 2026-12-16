@@ -109,6 +109,7 @@
     "tailgating": {
         "method": "roi_occupancy",
         "roi_occupancy": {
+            "anchor": "center",
             "roi": [
                 [0.413, 0.449],
                 [0.556, 0.449],
@@ -117,6 +118,7 @@
             ]
         },
         "passage_timing": {
+            "anchor": "center",
             "geometry": {
                 "tracking_roi": [[0.410, 0.405], [0.557, 0.405], [0.559, 0.905], [0.406, 0.905]],
                 "passage_axis": {"start": [0.484, 0.440], "end": [0.484, 0.855]},

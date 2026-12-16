@@ -1,6 +1,7 @@
 #include <iostream>
 #include <vector>
 #include <string>
+#include <stdexcept>
 #include <opencv2/opencv.hpp>
 #include "../global_vars.hpp"
 #include "point_polygon_test.hpp"
@@ -8,72 +9,52 @@
 namespace detect_utils
 {
 
-    /**
-     * @brief box 多边形测试
-     * @param box YOLO 检测框
-     * @param polygon 顶点集合
-     * @param filter_location 筛选位置
-     * @param measureDist 是否返回距离
-     * @return 拓扑位置 (-1: 在外部，0: 在边界，1: 在内部)
-     */
+    BoxAnchor anchor_for_location(FilterLocation location)
+    {
+        switch (location)
+        {
+        case FilterLocation::Center:       return {0.5, 0.5};
+        case FilterLocation::LeftCenter:   return {0.0, 0.5};
+        case FilterLocation::RightCenter:  return {1.0, 0.5};
+        case FilterLocation::TopCenter:    return {0.5, 0.0};
+        case FilterLocation::BottomCenter: return {0.5, 1.0};
+        case FilterLocation::LeftTop:      return {0.0, 0.0};
+        case FilterLocation::RightTop:     return {1.0, 0.0};
+        case FilterLocation::LeftBottom:   return {0.0, 1.0};
+        case FilterLocation::RightBottom:  return {1.0, 1.0};
+        }
+        throw std::invalid_argument("Unknown box anchor preset");
+    }
+
+    cv::Point2d box_anchor_point(const Global::YoloDetectBox &box, BoxAnchor anchor)
+    {
+        if (!anchor.valid())
+        {
+            throw std::invalid_argument("Box anchor coordinates must be in [0, 1]");
+        }
+
+        const double width = static_cast<double>(box.right) - box.left;
+        const double height = static_cast<double>(box.bottom) - box.top;
+        return {box.left + anchor.alpha * width, box.top + anchor.beta * height};
+    }
+
     double box_polygon_test(
         const Global::YoloDetectBox &box,
         const std::vector<cv::Point> &polygon,
         const FilterLocation filter_location,
         bool measureDist)
     {
-        cv::Point2f point;
+        return box_polygon_test(box, polygon, anchor_for_location(filter_location), measureDist);
+    }
 
-        if (filter_location == FilterLocation::Center)
-        {
-            point = {(box.left + box.right) / 2.0f,
-                     (box.top + box.bottom) / 2.0f};
-        }
-        else if (filter_location == FilterLocation::LeftCenter)
-        {
-            point = {box.left * 1.0f,
-                     (box.top + box.bottom) / 2.0f};
-        }
-        else if (filter_location == FilterLocation::RightCenter)
-        {
-            point = {box.right * 1.0f,
-                     (box.top + box.bottom) / 2.0f};
-        }
-        else if (filter_location == FilterLocation::TopCenter)
-        {
-            point = {(box.left + box.right) / 2.0f,
-                     box.top * 1.0f};
-        }
-        else if (filter_location == FilterLocation::BottomCenter)
-        {
-            point = {(box.left + box.right) / 2.0f,
-                     box.bottom * 1.0f};
-        }
-        else if (filter_location == FilterLocation::LeftTop)
-        {
-            point = {box.left * 1.0f,
-                     box.top * 1.0f};
-        }
-        else if (filter_location == FilterLocation::RightTop)
-        {
-            point = {box.right * 1.0f,
-                     box.top * 1.0f};
-        }
-        else if (filter_location == FilterLocation::LeftBottom)
-        {
-            point = {box.left * 1.0f,
-                     box.bottom * 1.0f};
-        }
-        else if (filter_location == FilterLocation::RightBottom)
-        {
-            point = {box.right * 1.0f,
-                     box.bottom * 1.0f};
-        }
-
-        // 调用 OpenCV 的点多边形测试函数
-        // 参数 measureDist = false: 只返回拓扑位置（1 在内部，0 在边界，-1 在外部）
-        double result = cv::pointPolygonTest(polygon, point, measureDist);
-        return result;
+    double box_polygon_test(
+        const Global::YoloDetectBox &box,
+        const std::vector<cv::Point> &polygon,
+        BoxAnchor anchor,
+        bool measureDist)
+    {
+        const cv::Point2f point = box_anchor_point(box, anchor);
+        return cv::pointPolygonTest(polygon, point, measureDist);
     }
 
     /**

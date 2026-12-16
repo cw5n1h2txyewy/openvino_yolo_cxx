@@ -8,6 +8,7 @@
 #include <nlohmann/json.hpp>
 #include "global_vars.hpp"
 #include "global_funcs.hpp"
+#include "tailgating/box_anchor_config.hpp"
 #include "tailgating/roi_occupancy.hpp"
 #include "tailgating/passage_timing_config.hpp"
 
@@ -177,7 +178,8 @@ namespace Global
                     {
                         throw std::invalid_argument("tailgating.roi_occupancy.roi must enclose a nonzero area");
                     }
-                    config.roi_occupancy = tailgating::RoiOccupancyConfig{std::move(vertices)};
+                    config.roi_occupancy = tailgating::RoiOccupancyConfig{
+                        std::move(vertices), tailgating::read_box_anchor(*settings, tailgating::RoiOccupancy::method_name)};
                 }
             }
 

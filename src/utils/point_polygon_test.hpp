@@ -7,33 +7,36 @@
 #include <string>
 #include <opencv2/opencv.hpp>
 #include "../global_vars.hpp"
+#include "box_anchor.hpp"
 
 namespace detect_utils
 {
-    enum class FilterLocation : int {
-        Center,
-        LeftCenter,
-        RightCenter,
-        TopCenter,
-        BottomCenter,
-        LeftTop,
-        RightTop,
-        LeftBottom,
-        RightBottom
-    };
-
     /**
      * @brief box 多边形测试
      * @param box YOLO 检测框
      * @param polygon 顶点集合
      * @param filter_location 筛选位置
      * @param measureDist 是否返回距离
-     * @return 拓扑位置 (-1: 在外部，0: 在边界，1: 在内部)
+     * @return 不测距时返回拓扑位置（外部为 -1、边界为 0、内部为 1），测距时返回有符号像素距离。
      */
     double box_polygon_test(
         const Global::YoloDetectBox &box,
         const std::vector<cv::Point> &polygon,
         const FilterLocation filter_location = FilterLocation::Center,
+        bool measureDist = false);
+
+    /**
+     * @brief 判断检测框的自定义定位点与多边形的位置关系。
+     * @param[in] box 以原图像素坐标表示的检测框。
+     * @param[in] polygon 以原图像素坐标表示的多边形顶点。
+     * @param[in] anchor 检测框内的相对坐标，分量在 [0, 1] 内。
+     * @param[in] measureDist 是否计算到最近边界的有符号像素距离。
+     * @return 外部为负、边界为零、内部为正。测距关闭时为 -1、0 或 1。
+     */
+    double box_polygon_test(
+        const Global::YoloDetectBox &box,
+        const std::vector<cv::Point> &polygon,
+        BoxAnchor anchor,
         bool measureDist = false);
 
     /**

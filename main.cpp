@@ -35,7 +35,7 @@ int predict_image(
     std::optional<tailgating::RoiOccupancy> occupancy;
     if (config.roi_occupancy)
     {
-        occupancy.emplace(config.roi_occupancy->roi, &std::cout);
+        occupancy.emplace(config.roi_occupancy->roi, &std::cout, config.roi_occupancy->anchor);
     }
     std::string output_path = fs::path(image_path).stem().string() + (occupancy ? "--tailgating.jpg" : "--predict.jpg");
     std::cout << "save predict image to " << output_path << std::endl;
@@ -118,7 +118,7 @@ int predict_video(const Global::GereralConfig &config, const std::string &video_
     std::optional<tailgating::RoiOccupancy> occupancy;
     if (config.roi_occupancy)
     {
-        occupancy.emplace(config.roi_occupancy->roi, &std::cout);
+        occupancy.emplace(config.roi_occupancy->roi, &std::cout, config.roi_occupancy->anchor);
     }
     std::string output_path = fs::path(video_path).stem().string() + (occupancy ? "--tailgating.mp4" : "--predict.mp4");
     std::cout << "save predict video to " << output_path << std::endl;
@@ -229,7 +229,7 @@ int track_video(
     }
     else if (config.roi_occupancy)
     {
-        occupancy.emplace(config.roi_occupancy->roi, &std::cout);
+        occupancy.emplace(config.roi_occupancy->roi, &std::cout, config.roi_occupancy->anchor);
     }
     const auto tailgating_suffix = passage_timing ? "--passage_timing" : (occupancy ? "--tailgating" : "");
     std::string output_path = fs::path(video_path).stem().string() + "--track" +

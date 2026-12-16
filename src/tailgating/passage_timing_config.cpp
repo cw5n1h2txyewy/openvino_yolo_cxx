@@ -1,4 +1,5 @@
 #include "tailgating/passage_timing_config.hpp"
+#include "tailgating/box_anchor_config.hpp"
 
 #include <cmath>
 #include <stdexcept>
@@ -62,6 +63,7 @@ namespace tailgating
     PassageTimingConfig read_passage_timing_config(const nlohmann::json &config)
     {
         PassageTimingConfig result;
+        result.anchor = read_box_anchor(config, PassageTiming::method_name);
         const auto &geometry = config.at("geometry");
         const auto &roi = geometry.at("tracking_roi");
         if (!roi.is_array() || roi.size() < 3)

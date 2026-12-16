@@ -8,6 +8,7 @@
 #include <string_view>
 #include <vector>
 #include <opencv2/core.hpp>
+#include "utils/box_anchor.hpp"
 
 namespace Global
 {
@@ -20,6 +21,7 @@ namespace tailgating
     struct RoiOccupancyConfig
     {
         std::vector<cv::Point2f> roi; ///< 沿边界排列的归一化原图坐标。
+        detect_utils::BoxAnchor anchor; ///< 人体框内的计数定位点。
     };
 
     /**
@@ -42,7 +44,7 @@ namespace tailgating
 
     /**
      * @brief 统计单个通道内的人数，按需绘制结果和记录告警。
-     * @details 人体框的中心落在通道多边形内或边界上时计入人数。每个输入使用一个实例，
+     * @details 人体框的定位点落在通道多边形内或边界上时计入人数。每个输入使用一个实例，
      *          视频帧按播放顺序传入，以维护告警状态和已经记录的 Track ID 组合。
      */
     class RoiOccupancy
@@ -56,8 +58,10 @@ namespace tailgating
          *                            归一化到 [0, 1]。空列表表示禁用。
          * @param[in,out] log 可选日志流，默认值 `nullptr` 表示只返回检测结果。
          *                    提供日志流时，其生命周期须覆盖本实例。
+         * @param[in] anchor 人体框内的计数定位点，默认取中心。
          */
-        explicit RoiOccupancy(const std::vector<cv::Point2f> &normalized_roi, std::ostream *log = nullptr);
+        explicit RoiOccupancy(const std::vector<cv::Point2f> &normalized_roi, std::ostream *log = nullptr,
+                              detect_utils::BoxAnchor anchor = {});
 
         /**
          * @brief 查询区域人数检测是否启用。
@@ -112,6 +116,7 @@ namespace tailgating
         OccupancyResult count_detected_people(cv::Size image_size, const std::vector<Global::YoloDetectBox> &boxes) const;
 
         std::vector<cv::Point2f> normalized_roi_;
+        detect_utils::BoxAnchor anchor_;
         std::ostream *log_;
         bool previous_alarm_ = false;                          ///< 普通视频上一帧的告警状态。
         std::set<std::vector<std::uint64_t>> reported_groups_; ///< 已记录告警的有序 Track ID 组合。

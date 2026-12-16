@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 #include <opencv2/core.hpp>
+#include "utils/box_anchor.hpp"
 
 namespace Global
 {
@@ -45,6 +46,7 @@ namespace tailgating
         bool require_all = false;
         double history_duration = 10.0;
         double max_sample_gap = 0.3;
+        detect_utils::BoxAnchor anchor; ///< 进区、过线和出区共用的人体框定位点。
     };
 
     /// 一条命中的时间差规则及其参考事件时间。

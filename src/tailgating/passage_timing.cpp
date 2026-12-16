@@ -249,9 +249,8 @@ namespace tailgating
             {
                 continue;
             }
-            const cv::Point2d point{
-                (static_cast<double>(box.left) + box.right) * 0.5 / pixel_scale.x,
-                (static_cast<double>(box.top) + box.bottom) * 0.5 / pixel_scale.y};
+            const auto anchor_point = detect_utils::box_anchor_point(box, this->config_.anchor);
+            const cv::Point2d point{anchor_point.x / pixel_scale.x, anchor_point.y / pixel_scale.y};
             // sample 是指向目标元素的迭代器; first_observation 为 true 表示本次新插入, false 表示键已存在（未修改原值）
             const auto [sample, first_observation] =
                 this->observations_.try_emplace(box.track_id, Observation{point, timestamp_seconds});
