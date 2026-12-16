@@ -92,14 +92,14 @@ namespace tailgating
 
     bool RoiOccupancy::enabled() const
     {
-        return !normalized_roi_.empty();
+        return !this->normalized_roi_.empty();
     }
 
     OccupancyResult RoiOccupancy::draw_detected_occupancy(
         cv::Mat &image,
         const std::vector<Global::YoloDetectBox> &boxes) const
     {
-        const auto polygon = gate_polygon(image.size(), normalized_roi_);
+        const auto polygon = gate_polygon(image.size(), this->normalized_roi_);
         OccupancyResult result;
         result.people_count = static_cast<std::size_t>(std::count_if(boxes.begin(), boxes.end(), [&](const auto &box) {
             return person_in_gate(box, polygon);
@@ -117,7 +117,7 @@ namespace tailgating
         }
 
         auto result = draw_detected_occupancy(image, boxes);
-        log_ << "People in gate: " << result.people_count
+        this->log_ << "People in gate: " << result.people_count
              << ", tailgating: " << (result.alarm_active() ? "ALARM" : "clear") << '\n';
         return result;
     }
@@ -135,11 +135,11 @@ namespace tailgating
         auto result = draw_detected_occupancy(frame, boxes);
         const bool alarm = result.alarm_active();
         // 每帧都返回实际占用情况，日志只在报警或解除时写入。
-        if (alarm != previous_alarm_)
+        if (alarm != this->previous_alarm_)
         {
-            log_ << "Frame " << frame_number << ", people in gate: " << result.people_count
+            this->log_ << "Frame " << frame_number << ", people in gate: " << result.people_count
                  << ", tailgating: " << (alarm ? "ALARM" : "clear") << '\n';
-            previous_alarm_ = alarm;
+            this->previous_alarm_ = alarm;
         }
         return result;
     }
@@ -154,7 +154,7 @@ namespace tailgating
             return std::nullopt;
         }
 
-        const auto polygon = gate_polygon(frame.size(), normalized_roi_);
+        const auto polygon = gate_polygon(frame.size(), this->normalized_roi_);
         OccupancyResult result;
         auto &ids = result.track_ids;
         for (const auto &box : track_boxes)
@@ -180,9 +180,9 @@ namespace tailgating
         }
         draw_gate_occupancy(frame, polygon, result, track_ids);
         // 同组 ID 重现时仍返回本帧结果，仅抑制重复的告警日志。
-        if (result.alarm_active() && reported_groups_.insert(ids).second)
+        if (result.alarm_active() && this->reported_groups_.insert(ids).second)
         {
-            log_ << "Frame " << frame_number << ", people in gate: " << result.people_count
+            this->log_ << "Frame " << frame_number << ", people in gate: " << result.people_count
                  << ", tailgating: ALARM, track IDs: [" << track_ids << "]\n";
         }
         return result;
