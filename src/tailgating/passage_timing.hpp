@@ -139,11 +139,22 @@ namespace tailgating
          */
         std::vector<PassageTimingCandidate> match_candidates(double timestamp_seconds);
 
+        /// 当前通道的几何、时间差规则和观测窗口配置。
         PassageTimingConfig config_;
+
+        /// 按 Track ID 保存最近一次观测，用于和下一次观测判断过线。超过最大观测间隔后清理。
         std::map<std::uint64_t, Observation> observations_;
+
+        /// 按会话 ID 保存单次通行的事件时间。人员离开后仍可在历史窗口内参与匹配。
         std::map<std::uint64_t, Session> sessions_;
+
+        /// 已输出候选的有序会话对，按前方、后方会话 ID 去重。
         std::set<SessionPair> reported_pairs_;
+
+        /// 下一个待分配的会话 ID，从 1 递增。0 表示观测尚未关联会话。
         std::uint64_t next_session_id_ = 1;
+
+        /// 最近一帧通过校验的时间戳，单位为秒。首次取帧前为空，用于校验后续时间戳严格递增。
         std::optional<double> last_timestamp_;
     };
 }

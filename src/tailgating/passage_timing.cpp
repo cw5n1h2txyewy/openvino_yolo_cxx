@@ -1,3 +1,10 @@
+/**
+ * @file passage_timing.cpp
+ * @brief 根据人体轨迹的通行事件时间差生成疑似尾随候选。
+ * @details 每帧用同一 Track ID 的相邻观测提取进区、过线和出区事件。
+ *          事件按单次通行会话保存，再用配置中的规则比较相邻会话。
+ *          时间以调用方传入的取帧时刻为基准，绘制直接使用已生成的候选。
+ */
 #include "tailgating/passage_timing.hpp"
 
 #include <algorithm>
@@ -14,6 +21,8 @@ namespace tailgating
     {
         /**
          * @brief 求观测线段与有限参考线的交点比例。
+         * @details 两次观测相对参考线的叉积是带符号的距离乘以同一个比例因子。
+         *          沿观测线段线性插值，叉积为零的位置就是交点。
          * @param[in] line 参考线的两个端点。
          * @param[in] from 上一次观测位置。
          * @param[in] to 当前观测位置。
@@ -30,6 +39,7 @@ namespace tailgating
             {
                 return std::nullopt;
             }
+            // 令 (1 - fraction) * from_side + fraction * to_side = 0，解出交点比例。
             const double fraction = from_side / (from_side - to_side);
             if (fraction < 0.0 || fraction > 1.0)
             {
@@ -64,6 +74,8 @@ namespace tailgating
             const auto motion = to - from;
             const cv::Point2d pixel_direction{direction.x * pixel_scale.x, direction.y * pixel_scale.y};
             const cv::Point2d pixel_motion{motion.x * pixel_scale.x, motion.y * pixel_scale.y};
+            // 用通行轴确定参考线的下游侧。交换参考线端点时，三个叉积同时反号。
+            // 点积为正表示目标沿通行轴前进，侧别检查要求目标实际到达下游。
             const double downstream = (line[1] - line[0]).cross(direction);
             const double from_side = detect_utils::cross(line[0], line[1], from);
             const double to_side = detect_utils::cross(line[0], line[1], to);
@@ -109,6 +121,7 @@ namespace tailgating
         const bool was_inside = cv::pointPolygonTest(roi, previous.point, false) >= 0;
         const bool is_inside = cv::pointPolygonTest(roi, current.point, false) >= 0;
 
+        // roi_enter 由区域外到区域内的变化触发，适用于从任意一条边进入。
         if (!was_inside && is_inside)
         {
             std::optional<double> entry;
@@ -131,8 +144,10 @@ namespace tailgating
             }
         }
 
+        // 判断是否过线
         for (const auto &[event, line] : this->config_.lines)
         {
+            // roi_exit 同时需要跨出观测区和正向穿过指定的出口边。
             if (event == PassageEvent::roi_exit && (!was_inside || is_inside))
             {
                 continue;
@@ -143,7 +158,7 @@ namespace tailgating
                 const auto point = previous.point + (current.point - previous.point) * *crossing;
                 if (event == PassageEvent::roi_exit || cv::pointPolygonTest(roi, point, true) >= -1e-6)
                 {
-                    // 用相邻观测的时间戳插值，估算两次观测之间的过线时刻。
+                    // 以交点比例插值取帧时间，交点位于轨迹中点时取两帧时刻的平均值。
                     events[static_cast<std::size_t>(event)] =
                         std::lerp(previous.seconds, current.seconds, *crossing);
                 }
@@ -160,6 +175,8 @@ namespace tailgating
         {
             const auto previous_index = static_cast<std::size_t>(rule.previous_event);
             const auto current_index = static_cast<std::size_t>(rule.current_event);
+            // 用规则的 current_event 建立通行顺序，时间相同则按会话 ID 排序。
+            // 例如 L3–L2 规则先按各人的 L2 时刻排序，再比较前人的 L3 和后人的 L2。
             std::vector<std::pair<double, std::uint64_t>> ordered;
             for (const auto &[id, session] : this->sessions_)
             {
@@ -177,7 +194,8 @@ namespace tailgating
                 const auto [current_time, current_id] = ordered[index];
                 const auto &previous = this->sessions_.at(previous_id);
                 const auto &previous_time = previous.events[previous_index];
-                // 跨事件规则可等到前人的参考事件出现后再比较，保留实际的有符号时间差。
+                // 两个参考事件齐全后才比较。L3–L2 得到负值时，后人过 L2 时前人还没过 L3。
+                // 命中条件是后人的时刻减去前人的时刻，严格小于这条规则的阈值。
                 if (previous.track_id != this->sessions_.at(current_id).track_id &&
                     previous_time && *previous_time >= oldest &&
                     current_time - *previous_time < rule.min_interval)
@@ -190,7 +208,8 @@ namespace tailgating
         std::vector<PassageTimingCandidate> candidates;
         for (auto &[pair, evidence] : matches)
         {
-            // all 模式等待全部规则得到命中证据，缺失事件保留为未知。
+            // 多条规则可为同一对会话累计证据。any 有一条即命中，all 等待全部规则命中。
+            // 以会话 ID 对去重，让日志只记录该次通行组合的首次命中。
             if ((!this->config_.require_all || evidence.size() == this->config_.rules.size()) &&
                 this->reported_pairs_.insert(pair).second)
             {
@@ -211,6 +230,7 @@ namespace tailgating
             throw std::invalid_argument("Passage timing requires a valid frame size and increasing frame timestamps");
         }
         this->last_timestamp_ = timestamp_seconds;
+        // 观测窗口限制用于插值的两点间隔。会话历史可保留已离开人员的事件供配对使用。
         std::erase_if(this->observations_, [&](const auto &item) {
             return timestamp_seconds - item.second.seconds > this->config_.max_sample_gap;
         });
@@ -232,9 +252,11 @@ namespace tailgating
             const cv::Point2d point{
                 (static_cast<double>(box.left) + box.right) * 0.5 / pixel_scale.x,
                 (static_cast<double>(box.top) + box.bottom) * 0.5 / pixel_scale.y};
+            // sample 是指向目标元素的迭代器; first_observation 为 true 表示本次新插入, false 表示键已存在（未修改原值）
             const auto [sample, first_observation] =
                 this->observations_.try_emplace(box.track_id, Observation{point, timestamp_seconds});
             auto &previous = sample->second;
+            // 首次观测仅作为下一段轨迹的起点，每个 Track ID 在同一帧统一采样一次。
             if (first_observation || previous.seconds == timestamp_seconds)
             {
                 continue;
@@ -244,6 +266,7 @@ namespace tailgating
             const auto events = observe_events(previous, current, pixel_scale);
             if (std::any_of(events.begin(), events.end(), [](const auto &time) { return time.has_value(); }))
             {
+                // 首次观察到通行事件时分配会话 ID，同一 Track ID 可以参与多次通行。
                 if (!this->sessions_.contains(current.session_id))
                 {
                     current.session_id = this->next_session_id_++;
@@ -263,10 +286,12 @@ namespace tailgating
             }
             if (cv::pointPolygonTest(this->config_.tracking_roi, point, false) < 0)
             {
+                // 离开区域后解除轨迹与本次会话的关联，历史事件仍可用于匹配后续人员。
                 current.session_id = 0;
             }
             previous = current;
         }
+        // 收齐同一帧内所有人的事件后再匹配，减少跟踪框遍历顺序对配对的影响。
         return events_changed ? match_candidates(timestamp_seconds) : std::vector<PassageTimingCandidate>{};
     }
 
