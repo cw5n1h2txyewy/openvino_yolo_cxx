@@ -28,7 +28,7 @@ int predict_image(
     bool filter_boxes_by_polygon,
     bool show_windows)
 {
-    const tailgating::RoiOccupancy occupancy(config.tailgating_roi, std::cout);
+    const tailgating::RoiOccupancy occupancy(config.tailgating_roi, &std::cout);
     std::string output_path = fs::path(image_path).stem().string() + (occupancy.enabled() ? "--tailgating.jpg" : "--predict.jpg");
     std::cout << "save predict image to " << output_path << std::endl;
 
@@ -84,7 +84,10 @@ int predict_image(
     }
 
     detect_utils::draw_detected_object(draw_image, detect_boxes);
-    occupancy.annotate_image(draw_image, detect_boxes);
+    if (const auto result = occupancy.detect_image(draw_image.size(), detect_boxes))
+    {
+        occupancy.draw_occupancy(draw_image, *result);
+    }
 
     if (!cv::imwrite(output_path, draw_image))
     {
@@ -104,7 +107,7 @@ int predict_image(
 
 int predict_video(const Global::GereralConfig &config, const std::string &video_path, bool show_windows)
 {
-    tailgating::RoiOccupancy occupancy(config.tailgating_roi, std::cout);
+    tailgating::RoiOccupancy occupancy(config.tailgating_roi, &std::cout);
     std::string output_path = fs::path(video_path).stem().string() + (occupancy.enabled() ? "--tailgating.mp4" : "--predict.mp4");
     std::cout << "save predict video to " << output_path << std::endl;
 
@@ -160,7 +163,10 @@ int predict_video(const Global::GereralConfig &config, const std::string &video_
 
         // 将检测框绘制到当前帧上
         detect_utils::draw_detected_object(frame, detect_boxes);
-        occupancy.annotate_video_frame(frame, detect_boxes, frame_count + 1);
+        if (const auto result = occupancy.detect_video_frame(frame.size(), detect_boxes, frame_count + 1))
+        {
+            occupancy.draw_occupancy(frame, *result);
+        }
 
         // 将处理后的帧写入输出视频文件
         writer.write(frame);
@@ -201,7 +207,7 @@ int track_video(
     bool enable_line_detection,
     bool show_windows)
 {
-    tailgating::RoiOccupancy occupancy(config.tailgating_roi, std::cout);
+    tailgating::RoiOccupancy occupancy(config.tailgating_roi, &std::cout);
     std::string output_path = fs::path(video_path).stem().string() + "--track" +
                               (enable_multi_class_tracking ? "--in_multi_class" : "--in_single_class") +
                               (occupancy.enabled() ? "--tailgating.mp4" : ".mp4");
@@ -534,7 +540,10 @@ int track_video(
 
         // 将检测框绘制到当前帧上
         detect_utils::draw_detected_object(frame, track_boxes);
-        occupancy.annotate_tracked_frame(frame, track_boxes, frame_count + 1);
+        if (const auto result = occupancy.detect_tracked_frame(frame.size(), track_boxes, frame_count + 1))
+        {
+            occupancy.draw_occupancy(frame, *result);
+        }
 
         if (enable_line_detection)
         {

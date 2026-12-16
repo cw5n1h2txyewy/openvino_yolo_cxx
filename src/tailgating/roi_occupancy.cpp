@@ -45,47 +45,31 @@ namespace tailgating
         }
 
         /**
-         * @brief 绘制通道轮廓和右上角占用标签。
-         * @param[in,out] image 待叠加通道轮廓和标签的图像。
-         * @param[in] polygon 通道多边形的像素顶点。
-         * @param[in] result 当前帧的区域占用结果，用于显示人数和告警颜色。
-         * @param[in] track_ids 已格式化的 Track ID 文本，空字符串表示省略 ID 字段。
+         * @brief 格式化标签和日志共用的 Track ID 列表。
+         * @param[in] ids 已按显示顺序排列的 Track ID。
+         * @return 以逗号和空格分隔的 ID 文本，列表为空时返回空字符串。
          */
-        void draw_gate_occupancy(
-            cv::Mat &image,
-            const std::vector<cv::Point> &polygon,
-            const OccupancyResult &result,
-            const std::string &track_ids = {})
+        std::string format_track_ids(const std::vector<std::uint64_t> &ids)
         {
-            const bool alarm = result.alarm_active();
-            const cv::Scalar color = alarm ? cv::Scalar(0, 0, 255) : cv::Scalar(0, 255, 0);
-            detect_utils::draw_closed_polygon(image, polygon, color, 3);
-            std::string label = std::string(alarm ? "TAILGATING - " : "") + "People in gate: " + std::to_string(result.people_count);
-            if (!track_ids.empty())
+            std::string text;
+            for (const auto id : ids)
             {
-                label += " | Track IDs: [" + track_ids + "]";
+                if (!text.empty())
+                {
+                    text += ", ";
+                }
+                text += std::to_string(id);
             }
-            constexpr double default_font_scale = 0.8;
-            constexpr int label_padding = 10;
-            // Track ID 较多时先缩放，再用实际文字宽度计算右上角的起点。
-            const int text_width = cv::getTextSize(label, cv::FONT_HERSHEY_SIMPLEX, default_font_scale, 2, nullptr).width;
-            const double available_width = std::max(1, image.cols - 2 * label_padding);
-            const double font_scale = default_font_scale * std::min(1.0, available_width / text_width);
-            const auto label_size = cv::getTextSize(label, cv::FONT_HERSHEY_SIMPLEX, font_scale, 2, nullptr);
-            const cv::Point label_origin(
-                std::max(0, image.cols - label_padding - label_size.width),
-                label_padding + label_size.height);
-            cv::putText(image, label, label_origin, cv::FONT_HERSHEY_SIMPLEX, font_scale, cv::Scalar(0, 0, 0), 5, cv::LINE_AA);
-            cv::putText(image, label, label_origin, cv::FONT_HERSHEY_SIMPLEX, font_scale, color, 2, cv::LINE_AA);
+            return text;
         }
     }
 
     bool OccupancyResult::alarm_active() const
     {
-        return people_count >= minimum_people;
+        return this->people_count >= minimum_people;
     }
 
-    RoiOccupancy::RoiOccupancy(const std::vector<cv::Point2f> &normalized_roi, std::ostream &log)
+    RoiOccupancy::RoiOccupancy(const std::vector<cv::Point2f> &normalized_roi, std::ostream *log)
         : normalized_roi_(normalized_roi), log_(log)
     {
     }
@@ -95,35 +79,37 @@ namespace tailgating
         return !this->normalized_roi_.empty();
     }
 
-    OccupancyResult RoiOccupancy::draw_detected_occupancy(
-        cv::Mat &image,
+    OccupancyResult RoiOccupancy::count_detected_people(
+        cv::Size image_size,
         const std::vector<Global::YoloDetectBox> &boxes) const
     {
-        const auto polygon = gate_polygon(image.size(), this->normalized_roi_);
+        const auto polygon = gate_polygon(image_size, this->normalized_roi_);
         OccupancyResult result;
         result.people_count = static_cast<std::size_t>(std::count_if(boxes.begin(), boxes.end(), [&](const auto &box) {
             return person_in_gate(box, polygon);
         }));
-        draw_gate_occupancy(image, polygon, result);
         return result;
     }
 
-    std::optional<OccupancyResult> RoiOccupancy::annotate_image(
-        cv::Mat &image, const std::vector<Global::YoloDetectBox> &boxes) const
+    std::optional<OccupancyResult> RoiOccupancy::detect_image(
+        cv::Size image_size, const std::vector<Global::YoloDetectBox> &boxes) const
     {
         if (!enabled())
         {
             return std::nullopt;
         }
 
-        auto result = draw_detected_occupancy(image, boxes);
-        this->log_ << "People in gate: " << result.people_count
-             << ", tailgating: " << (result.alarm_active() ? "ALARM" : "clear") << '\n';
+        auto result = count_detected_people(image_size, boxes);
+        if (this->log_)
+        {
+            *this->log_ << "People in gate: " << result.people_count
+                        << ", tailgating: " << (result.alarm_active() ? "ALARM" : "clear") << '\n';
+        }
         return result;
     }
 
-    std::optional<OccupancyResult> RoiOccupancy::annotate_video_frame(
-        cv::Mat &frame,
+    std::optional<OccupancyResult> RoiOccupancy::detect_video_frame(
+        cv::Size image_size,
         const std::vector<Global::YoloDetectBox> &boxes,
         const int frame_number)
     {
@@ -132,20 +118,20 @@ namespace tailgating
             return std::nullopt;
         }
 
-        auto result = draw_detected_occupancy(frame, boxes);
+        auto result = count_detected_people(image_size, boxes);
         const bool alarm = result.alarm_active();
         // 每帧都返回实际占用情况，日志只在报警或解除时写入。
-        if (alarm != this->previous_alarm_)
+        if (this->log_ && alarm != this->previous_alarm_)
         {
-            this->log_ << "Frame " << frame_number << ", people in gate: " << result.people_count
-                 << ", tailgating: " << (alarm ? "ALARM" : "clear") << '\n';
+            *this->log_ << "Frame " << frame_number << ", people in gate: " << result.people_count
+                        << ", tailgating: " << (alarm ? "ALARM" : "clear") << '\n';
             this->previous_alarm_ = alarm;
         }
         return result;
     }
 
-    std::optional<OccupancyResult> RoiOccupancy::annotate_tracked_frame(
-        cv::Mat &frame,
+    std::optional<OccupancyResult> RoiOccupancy::detect_tracked_frame(
+        cv::Size image_size,
         const std::vector<Global::YoloDetectBox> &track_boxes,
         const int frame_number)
     {
@@ -154,7 +140,7 @@ namespace tailgating
             return std::nullopt;
         }
 
-        const auto polygon = gate_polygon(frame.size(), this->normalized_roi_);
+        const auto polygon = gate_polygon(image_size, this->normalized_roi_);
         OccupancyResult result;
         auto &ids = result.track_ids;
         for (const auto &box : track_boxes)
@@ -169,22 +155,37 @@ namespace tailgating
         ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
         result.people_count = ids.size();
 
-        std::string track_ids;
-        for (const auto id : ids)
-        {
-            if (!track_ids.empty())
-            {
-                track_ids += ", ";
-            }
-            track_ids += std::to_string(id);
-        }
-        draw_gate_occupancy(frame, polygon, result, track_ids);
         // 同组 ID 重现时仍返回本帧结果，仅抑制重复的告警日志。
-        if (result.alarm_active() && this->reported_groups_.insert(ids).second)
+        if (this->log_ && result.alarm_active() && this->reported_groups_.insert(ids).second)
         {
-            this->log_ << "Frame " << frame_number << ", people in gate: " << result.people_count
-                 << ", tailgating: ALARM, track IDs: [" << track_ids << "]\n";
+            *this->log_ << "Frame " << frame_number << ", people in gate: " << result.people_count
+                        << ", tailgating: ALARM, track IDs: [" << format_track_ids(ids) << "]\n";
         }
         return result;
+    }
+
+    void RoiOccupancy::draw_occupancy(cv::Mat &image, const OccupancyResult &result) const
+    {
+        const bool alarm = result.alarm_active();
+        const cv::Scalar color = alarm ? cv::Scalar(0, 0, 255) : cv::Scalar(0, 255, 0);
+        const auto polygon = gate_polygon(image.size(), this->normalized_roi_);
+        detect_utils::draw_closed_polygon(image, polygon, color, 3);
+        std::string label = std::string(alarm ? "TAILGATING - " : "") + "People in gate: " + std::to_string(result.people_count);
+        if (!result.track_ids.empty())
+        {
+            label += " | Track IDs: [" + format_track_ids(result.track_ids) + "]";
+        }
+        constexpr double default_font_scale = 0.8;
+        constexpr int label_padding = 10;
+        // Track ID 较多时先缩放，再用实际文字宽度计算右上角的起点。
+        const int text_width = cv::getTextSize(label, cv::FONT_HERSHEY_SIMPLEX, default_font_scale, 2, nullptr).width;
+        const double available_width = std::max(1, image.cols - 2 * label_padding);
+        const double font_scale = default_font_scale * std::min(1.0, available_width / text_width);
+        const auto label_size = cv::getTextSize(label, cv::FONT_HERSHEY_SIMPLEX, font_scale, 2, nullptr);
+        const cv::Point label_origin(
+            std::max(0, image.cols - label_padding - label_size.width),
+            label_padding + label_size.height);
+        cv::putText(image, label, label_origin, cv::FONT_HERSHEY_SIMPLEX, font_scale, cv::Scalar(0, 0, 0), 5, cv::LINE_AA);
+        cv::putText(image, label, label_origin, cv::FONT_HERSHEY_SIMPLEX, font_scale, color, 2, cv::LINE_AA);
     }
 }
