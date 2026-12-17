@@ -9,7 +9,7 @@
 - 缺少区域、坐标越界、顶点格式错误和零面积区域均以退出码 1 报错。将 `--tailgating` 用于 `cv_math` 也会被拒绝。用旧版顶层检测配置运行普通图片推理成功，`cv_math --no-gui` 数值检查通过。模型配置及方案文档中的 4 段 JSON 示例均可解析。
 - 已观察到鱼眼画面中紧贴或遮挡的两人有时只得到一个人框，造成漏报或报警状态短时跳变。当前验证范围为样例机位的中央宽通道，运行检查使用 `--no-gui`。
 
-复现入口见 [README](../README.md#尾随检测)，输入位于 `images/tailgating detection` 和 `videos/tailgating detection`，生成文件位于忽略的构建目录。
+复现入口见 [README](../README.md#尾随检测)，输入位于 `images/tailgating-detection` 和 `videos/tailgating-detection`，生成文件位于忽略的构建目录。
 
 ## REV-002 · 2026-12-15 · 跟踪模式尾随报警
 
@@ -30,3 +30,31 @@
 - 用该俯视模型对三个指定截图运行默认区域人数检测，结果依次为 2、1、2 人。第二张图中入口侧人员的检测框中心位于统计区域上边界外。
 
 配置与入口见 [README](../README.md#通行事件时间差)。
+
+## REV-004 · 2026-12-16 · 通道标注与单调取帧时间
+
+状态：x64 Release 已验证。
+
+- `test-passage-labels.log` 记录现场片段于第 106 帧返回 L2 候选。对应输出的正常帧和候选帧检查了 `tracking_roi`、通行轴、L1／L2／L3 与 ROI 出口边标注。
+- 使用同一组 82 帧画面制作 2 FPS 和 25 FPS 文件，以 `test-passage-system-time.json` 运行跟踪。两份日志均在第 67 帧输出同一组 ID 的候选，L2、L3 时间差分别约为 0.679／1.007 秒和 0.854／0.991 秒。数值随实际处理耗时波动。
+
+复现入口见[跟踪命令与时间差说明](../README.md#通行事件时间差)。输入和日志保存在忽略的 `out/build/x64-release`。
+
+## REV-005 · 2026-12-16 · 人体框定位点兼容性
+
+状态：x64 Release 已验证。
+
+- `test-box-anchor-interface.exe` 覆盖九个旧预设、默认中心、相对坐标、边界和有符号距离、无效配置及两种尾随方法。原 `filter_boxes` 命令处理 `images/bus.jpg` 返回 2 个区内检测框。
+- 用车站俯视模型处理 `record_20261028_123240.mp4_20261215_142022.331.jpg`。默认中心计入 2 人并告警，`top_center` 与 `[0.5, 0.0]` 均计入 1 人。跟踪视频使用 `[0.5, 0.65]` 时在第 64 帧输出时间差候选。
+
+复现所用配置与输入见忽略的 `out/build/x64-release/test-box-anchor-*.json` 和[定位点说明](../README.md#人体框定位点)。
+
+## REV-006 · 2026-12-17 · 多区域检测和逐帧状态标签
+
+状态：x64 Release 已验证图片、普通视频与跟踪视频入口。
+
+- 车站图片的两个人数区域分别得到 2 人告警和 0 人。旧单区域配置以 `default` 输出 2 人告警。无效区域报出完整区域路径且命令退出。混合配置用于图片或普通视频时，逐区提示跳过时间差区域。
+- 混合跟踪复现使用 `test-multi-region-track.json` 和 `test-multi-region-track.mp4`。人数区域在第 29 帧记录告警，两个时间差测试区域在第 64 帧对同组 `[2, 3]` 各记录一次候选。普通视频复跑记录人数区域告警及解除。混合跟踪输出为 640×640、82 帧。
+- `test-multi-region-interface.exe` 覆盖跨区隔离和区域级去重。`test-passage-continuous-overlay.exe` 检查候选为零时状态仍显示、命中变红及行位置稳定。`test-passage-track-id-overlay.exe` 验证 ID 升序、排除重复和区外 ID，以及标签按区域显示更新。
+
+验证使用 `--no-gui` 和本地视频。产物与日志位于忽略的 `out/build/x64-release`。示例 `gate_b` 是演示坐标，实际第二通道和实时流仍需按机位验证。运行入口见[尾随检测](../README.md#尾随检测)。

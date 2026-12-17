@@ -9,7 +9,7 @@
 - [x] 在 `models/metadata.json` 中标定样例中央宽通道，将方案文档的 YAML 示例改为 JSON，并在 README 加入可复现命令。
 - [x] 构建 x64 Release，运行样例图片、视频、无效配置和旧配置回归检查，记录实测结果。
 
-依据：[尾随检测方案](<../docs/tailgating detection/尾随检测方案.md>)、[运行命令](../README.md#尾随检测)、[决策 DEC-001](DECISIONS.md)、[验证 REV-001](REVIEW.md)。
+依据：[尾随检测方案](../docs/tailgating-detection/尾随检测方案.md)、[运行命令](../README.md#尾随检测)、[决策 DEC-001](DECISIONS.md)、[验证 REV-001](REVIEW.md)。
 
 ## TASK-002 · 2026-12-15 · 跟踪模式尾随报警去重
 
@@ -30,3 +30,32 @@
 - [x] 验证受控轨迹、跟踪命令行和原区域人数检测入口。
 
 依据：[方案第 6 节](../docs/tailgating-detection/尾随检测方案.md)、[验证 REV-003](REVIEW.md)。
+
+## TASK-004 · 2026-12-16 · 标注通行几何并使用取帧时间
+
+状态：已完成。
+
+- [x] 视频标注 `tracking_roi`、`passage_axis`、L1／L2／L3 和 `roi_exit_edge`，用正常帧和候选帧检查绘制。
+- [x] 在成功取帧后、推理前采集单调时钟。核对同一组画面封装为不同帧率时的候选及日志。
+- [x] 在 README 提供完整 `metadata.json` 和事件语义说明，在源码补充事件插值、配对、去重与成员状态注释。
+
+依据见提交 `52f16e4`、`9ee6820`、[DEC-005](DECISIONS.md)和[REV-004](REVIEW.md)。
+
+## TASK-005 · 2026-12-16 · 配置人体框定位点
+
+状态：已完成。
+
+- [x] 两种方法支持九个预设和 `[alpha, beta]`，缺省使用中心点，`box_polygon_test` 兼容原 `FilterLocation` 调用。
+- [x] 验证默认值、等价配置、无效值、带符号距离、原筛选命令和两种尾随入口。
+
+依据见提交 `64e549d`、[DEC-006](DECISIONS.md)和[REV-005](REVIEW.md)。
+
+## TASK-006 · 2026-12-17 · 多安检区域及视频状态叠加
+
+状态：已完成代码、配置与本地验收。
+
+- [x] 使用 `tailgating.<区域标识>` 为每区选择方法并创建独立实例，兼容旧单区域配置。校验多区域图片、普通视频和混合跟踪行为。
+- [x] 视频右上角按区域显示状态。时间差区域每帧报告 `People in ROI`、区内 `Track IDs` 和本帧 `Candidates`，命中时变红。
+- [x] 验证跨区域匹配隔离、区域告警去重、区域名称及行位置、无候选帧持续显示和排序后的 ID。
+
+依据见提交 `328428d`、[DEC-007](DECISIONS.md)和[REV-006](REVIEW.md)。
