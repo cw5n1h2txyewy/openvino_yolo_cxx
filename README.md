@@ -190,11 +190,31 @@ Set-Location out/build/x64-release
 | `rules` | 规则数组。开启时间差检测时至少提供一条启用的规则。 |
 | `rules[].name` | 日志中的规则名。启用的规则名称须非空且唯一。 |
 | `rules[].enabled` | 是否启用该规则，默认 `true`。 |
-| `rules[].previous_event` | 前方通行会话的参考事件。可选 `roi_enter`、`entry_cross`、`pass_cross`、`exit_cross` 或 `roi_exit`。 |
-| `rules[].current_event` | 后方通行会话的参考事件，取值同上。每条规则按此事件的发生顺序配对相邻会话。 |
+| `rules[].previous_event` | 前方通行会话取哪个时刻用于计算时间差，见[参考事件](#参考事件)。 |
+| `rules[].current_event` | 后方通行会话取哪个时刻，取值与 `previous_event` 相同。每条规则按此事件的发生顺序配对相邻会话。 |
 | `rules[].min_interval` | 时间差阈值，单位为秒。后方参考事件的时间减去前方参考事件的时间，结果严格小于此值时命中。 |
 
-示例配置启用 `pass_interval`（L2–L2）和 `exit_interval`（L3–L3），阈值均为 1 秒。示例中的 `passage_overlap`（前方 L3、后方 L2）初始为关闭，启用后可用 0 秒阈值判断后方人员过 L2 时前方人员是否仍未过 L3。此时算出的时间差为负。参考事件缺失时等待后续观测，直到记录到事件或超出历史窗口。[示例规则](models/metadata.json)
+##### 参考事件
+
+以下时刻都以人体框的 `anchor` 为准。作为 `previous_event` 时取前方人员的事件时刻，作为 `current_event` 时取后方人员的事件时刻。
+
+| 可选值 | 取哪个时刻 | 所需几何配置 |
+| --- | --- | --- |
+| `roi_enter` | 从 `tracking_roi` 外进入区内的时刻，可以从任意一条边进入。首次观测已在区内时，要等后续实际进区才会记录此事件。 | `geometry.tracking_roi` |
+| `entry_cross` | 正向穿过 L1 入口线的时刻。可用于比较两人通过指定入口的间隔。 | `geometry.lines.entry` |
+| `pass_cross` | 正向穿过 L2 判定线的时刻。可用于比较两人通过通道内同一判定位置的间隔。 | `geometry.lines.pass` |
+| `exit_cross` | 正向穿过 L3 出口参考线的时刻。穿过 L3 后仍可能位于观测区内。 | `geometry.lines.exit` |
+| `roi_exit` | 沿正向穿出指定出口边、从观测区内到达区外的时刻。 | `geometry.roi_exit_edge` |
+
+每条规则先按所有会话的 `current_event` 时刻排序并取相邻会话，再用后方人员的 `current_event` 时刻减去前方人员的 `previous_event` 时刻。两个参考事件都须在历史窗口内，缺失时可等待后续观测。
+
+| `previous_event` | `current_event` | 规则含义 |
+| --- | --- | --- |
+| `pass_cross` | `pass_cross` | 示例的 `pass_interval`。两人正向过 L2 的间隔严格小于 1 秒时命中。 |
+| `exit_cross` | `exit_cross` | 示例的 `exit_interval`。两人正向过 L3 的间隔严格小于 1 秒时命中。 |
+| `exit_cross` | `pass_cross` | 示例的 `passage_overlap`，默认关闭。启用后按两人经过 L2 的先后配对，等前人的 L3 时刻和后人的 L2 时刻都记录后再比较。若后人过 L2 时前人尚未过 L3，时间差为负，命中 0 秒阈值。例如前人过 L3 为 10.4 秒，后人过 L2 为 10.0 秒，时间差为 −0.4 秒。 |
+
+示例配置启用了前两条规则。时间差规则的完整配置见 [metadata.json](models/metadata.json)。
 
 ### 人体框定位点
 
