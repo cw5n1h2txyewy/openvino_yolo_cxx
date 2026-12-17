@@ -58,3 +58,13 @@
 - `test-multi-region-interface.exe` 覆盖跨区隔离和区域级去重。`test-passage-continuous-overlay.exe` 检查候选为零时状态仍显示、命中变红及行位置稳定。`test-passage-track-id-overlay.exe` 验证 ID 升序、排除重复和区外 ID，以及标签按区域显示更新。
 
 验证使用 `--no-gui` 和本地视频。产物与日志位于忽略的 `out/build/x64-release`。示例 `gate_b` 是演示坐标，实际第二通道和实时流仍需按机位验证。运行入口见[尾随检测](../README.md#尾随检测)。
+
+## REV-007 · 2026-12-17 · C++17 构建与尾随回归
+
+状态：MSVC x64 Release 已验证 C++17 编译、链接及主要命令，默认 C++20 构建和帮助输出也已验证。
+
+- 审查 `out/build/x64-release-cxx17/compile_commands.json`，16 个 C++ 编译单元均使用 `-std:c++17`。独立目录首次使用本机 MSVC 自检遇到 `C1902`，按 README 加 Release 自检选项后完成配置。
+- `test-passage-timing-cxx17.exe` 覆盖插值端点、阈值、观测间隔、历史过期、正反向、负时间差、`any`／`all` 和去重。`test-passage-track-ids-cxx17.exe` 验证分区匹配、排序去重和状态标签。
+- `--no-gui` 检查图片及普通视频按区域跳过时间差检测，跟踪视频输出人数告警以及两个时间差区域的候选，并确认成片 640×640、82 帧。命令行缺值和仅时间差配置用于图片时正确报错。`filter_boxes` 对 `images/bus.jpg` 得到 2 个区内检测框。
+
+复现入口见[构建与运行说明](../README.md#构建)。夹具和日志在忽略的 `out/build/x64-release-cxx17`。生产项目的编译器和依赖版本未纳入本次验证。

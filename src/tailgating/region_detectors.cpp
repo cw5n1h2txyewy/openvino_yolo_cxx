@@ -28,7 +28,7 @@ namespace tailgating
         {
             return "";
         }
-        if (std::ranges::all_of(this->detectors_, [](const auto &region) {
+        if (std::all_of(this->detectors_.cbegin(), this->detectors_.cend(), [](const auto &region) {
                 return std::holds_alternative<PassageTiming>(region.second);
             }))
         {

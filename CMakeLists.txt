@@ -1,7 +1,7 @@
 cmake_minimum_required (VERSION 3.10)
 project("openvino_yolo11_cxx")
 
-set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD 20 CACHE STRING "C++ standard used to build the demo")
 # 设置为 ON 表示指定的 C++ 标准是必需的
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 # 设置为 OFF 表示禁用编译器特定的语言扩展

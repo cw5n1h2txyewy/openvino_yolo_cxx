@@ -59,3 +59,12 @@
 - `track_video` 运行所有区域。图片和普通视频运行人数区域，并列出需跟踪的区域。仅配置时间差区域时要求 `track_video`。两种方法混合输出时，视频后缀为 `--tailgating`。
 
 依据见提交 `328428d`、[区域配置解析](../src/tailgating/region_config.cpp)、[区域检测入口](../src/tailgating/region_detectors.cpp)和[模式说明](../README.md#尾随检测)。
+
+## DEC-008 · 2026-12-17 · 保持尾随代码可用于 C++17 项目
+
+状态：已采纳。
+
+- 生产项目使用 C++17，尾随模块及 demo 入口均采用 C++17 可用的标准库和语法。观测淘汰、过线插值、规则匹配以及配置结构沿用现有行为。
+- demo 默认仍用 C++20，可通过 `CMAKE_CXX_STANDARD=17` 在独立目录完整构建和链接，便于移植前验证兼容性。
+
+依据见[构建说明](../README.md#构建)、[时间差实现](../src/tailgating/passage_timing.cpp)和[验证 REV-007](REVIEW.md)。

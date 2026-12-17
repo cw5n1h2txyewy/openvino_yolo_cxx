@@ -4,7 +4,7 @@
 
 ## 依赖
 
-- 支持 C++20 的编译器、CMake 和 Ninja。仓库的 Windows 预设使用 MSVC。
+- 支持 C++17 或更新标准的编译器、CMake 和 Ninja。仓库的 Windows 预设使用 MSVC，demo 默认以 C++20 构建。
 - OpenCV、OpenVINO 和 Eigen3。Eigen3 用于 ByteTrack。
 - nlohmann/json 头文件。可将单头文件放在 `3rdparty/nlohmann/json.hpp`，或通过本地工具链提供可用的 `<nlohmann/json.hpp>`。
 
@@ -15,6 +15,13 @@
 ```powershell
 cmake --preset x64-release
 cmake --build out/build/x64-release
+```
+
+要检查 C++17 兼容性，可使用独立的构建目录。
+
+```powershell
+cmake --preset x64-release -B out/build/x64-release-cxx17 -DCMAKE_CXX_STANDARD=17
+cmake --build out/build/x64-release-cxx17
 ```
 
 如果 MSVC 在编译器自检阶段报 `C1902`，可在 Release 配置命令末尾追加 `-DCMAKE_TRY_COMPILE_CONFIGURATION=Release`，让自检也使用 Release。

@@ -172,7 +172,7 @@ namespace tailgating
             const auto current = event_from_name(rule.at("current_event").get<std::string>());
             for (const auto event : {previous, current})
             {
-                if (event != PassageEvent::roi_enter && !result.lines.contains(event))
+                if (event != PassageEvent::roi_enter && result.lines.find(event) == result.lines.end())
                 {
                     throw std::invalid_argument("Missing reference line or roi_exit_edge for time_detection rule: " + name);
                 }

@@ -21,6 +21,43 @@ namespace tailgating
     namespace
     {
         /**
+         * @brief 从观测时刻插值得到交点时刻。
+         * @param[in] previous_seconds 上一观测的时间戳，单位为秒。
+         * @param[in] current_seconds 当前观测的时间戳，须大于上一时刻。
+         * @param[in] fraction 交点沿轨迹线段的位置比例，范围为 [0, 1]。
+         * @return 两次观测之间的事件时刻，比例为 0 或 1 时返回对应的端点时刻。
+         */
+        double interpolate_time(double previous_seconds, double current_seconds, double fraction)
+        {
+            if (fraction == 1.0)
+            {
+                return current_seconds;
+            }
+            return std::min(current_seconds, previous_seconds + fraction * (current_seconds - previous_seconds));
+        }
+
+        /**
+         * @brief 删除满足条件的观测、会话或已报告会话对。
+         * @param[in,out] items 支持通过迭代器删除元素的关联容器。
+         * @param[in] should_erase 删除条件，返回 true 时移除当前元素。
+         */
+        template <typename Container, typename Predicate>
+        void erase_matching(Container &items, const Predicate &should_erase)
+        {
+            for (auto item = items.begin(); item != items.end();)
+            {
+                if (should_erase(*item))
+                {
+                    item = items.erase(item);
+                }
+                else
+                {
+                    ++item;
+                }
+            }
+        }
+
+        /**
          * @brief 求观测线段与有限参考线的交点比例。
          * @details 两次观测相对参考线的叉积是带符号的距离乘以同一个比例因子。
          *          沿观测线段线性插值，叉积为零的位置就是交点。
@@ -139,7 +176,7 @@ namespace tailgating
             if (entry)
             {
                 events[static_cast<std::size_t>(PassageEvent::roi_enter)] =
-                    std::lerp(previous.seconds, current.seconds, *entry);
+                    interpolate_time(previous.seconds, current.seconds, *entry);
             }
         }
 
@@ -159,7 +196,7 @@ namespace tailgating
                 {
                     // 以交点比例插值取帧时间，交点位于轨迹中点时取两帧时刻的平均值。
                     events[static_cast<std::size_t>(event)] =
-                        std::lerp(previous.seconds, current.seconds, *crossing);
+                        interpolate_time(previous.seconds, current.seconds, *crossing);
                 }
             }
         }
@@ -230,14 +267,15 @@ namespace tailgating
         }
         this->last_timestamp_ = timestamp_seconds;
         // 观测窗口限制用于插值的两点间隔。会话历史可保留已离开人员的事件供配对使用。
-        std::erase_if(this->observations_, [&](const auto &item) {
+        erase_matching(this->observations_, [&](const auto &item) {
             return timestamp_seconds - item.second.seconds > this->config_.max_sample_gap;
         });
-        std::erase_if(this->sessions_, [&](const auto &item) {
+        erase_matching(this->sessions_, [&](const auto &item) {
             return timestamp_seconds - item.second.last_event_seconds > this->config_.history_duration;
         });
-        std::erase_if(this->reported_pairs_, [&](const auto &pair) {
-            return !this->sessions_.contains(pair.first) || !this->sessions_.contains(pair.second);
+        erase_matching(this->reported_pairs_, [&](const auto &pair) {
+            return this->sessions_.find(pair.first) == this->sessions_.end() ||
+                   this->sessions_.find(pair.second) == this->sessions_.end();
         });
 
         const cv::Point2d pixel_scale{static_cast<double>(image_size.width - 1), static_cast<double>(image_size.height - 1)};
@@ -274,12 +312,13 @@ namespace tailgating
             if (std::any_of(events.begin(), events.end(), [](const auto &time) { return time.has_value(); }))
             {
                 // 首次观察到通行事件时分配会话 ID，同一 Track ID 可以参与多次通行。
-                if (!this->sessions_.contains(current.session_id))
+                auto session_entry = this->sessions_.find(current.session_id);
+                if (session_entry == this->sessions_.end())
                 {
                     current.session_id = this->next_session_id_++;
-                    this->sessions_.emplace(current.session_id, Session{box.track_id, timestamp_seconds});
+                    session_entry = this->sessions_.emplace(current.session_id, Session{box.track_id, timestamp_seconds}).first;
                 }
-                auto &session = this->sessions_.at(current.session_id);
+                auto &session = session_entry->second;
                 for (std::size_t index = 0; index < events.size(); ++index)
                 {
                     // 同一次通行只记录每个事件的首次命中，避免抖动重复累计。
@@ -298,7 +337,7 @@ namespace tailgating
             }
             previous = current;
         }
-        std::ranges::sort(result.track_ids);
+        std::sort(result.track_ids.begin(), result.track_ids.end());
         result.people_count = result.track_ids.size();
         // 收齐同一帧内所有人的事件后再匹配，减少跟踪框遍历顺序对配对的影响。
         if (events_changed)

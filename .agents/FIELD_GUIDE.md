@@ -57,3 +57,10 @@
 - 检查混合模式的右上角状态时，覆盖零候选、候选命中和恢复三种画面，确认各区状态行的位置固定，人数与本帧区内 ID 对应。时间差区域的 `Candidates` 只统计本帧新命中，检查跨帧记录时以候选日志为准。
 
 依据见[区域状态行](../src/tailgating/region_detectors.cpp)、[时间差结果和绘图](../src/tailgating/passage_timing.cpp)和[验证 REV-006](REVIEW.md)。
+
+## FG-008 · 2026-12-17 · 验证 C++17 兼容性与事件边界
+
+- 用 `cmake --preset x64-release -B out/build/x64-release-cxx17 -DCMAKE_CXX_STANDARD=17` 生成独立构建目录，核对编译命令实际带有 `-std:c++17`。遇到本机 MSVC 自检报 `C1902` 时，追加 `-DCMAKE_TRY_COMPILE_CONFIGURATION=Release`。
+- 替换过线插值或历史清理时，覆盖交点在轨迹起点、观测间隔等于或大于 `trajectory.max_sample_gap`、会话过期及过期后新会话可配对。检查混合配置下非跟踪模式仍逐区跳过时间差检测。
+
+依据见[兼容构建说明](../README.md#构建)、[采样和清理逻辑](../src/tailgating/passage_timing.cpp)和[验证 REV-007](REVIEW.md)。

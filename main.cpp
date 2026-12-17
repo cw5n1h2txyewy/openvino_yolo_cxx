@@ -675,7 +675,7 @@ namespace
             {
                 throw std::invalid_argument("Duplicate option: " + std::string(option));
             }
-            if (i + 1 == argc || argv[i + 1][0] == '\0' || std::string_view(argv[i + 1]).starts_with("--"))
+            if (i + 1 == argc || argv[i + 1][0] == '\0' || std::string_view(argv[i + 1]).substr(0, 2) == "--")
             {
                 throw std::invalid_argument("Missing value for " + std::string(option));
             }
@@ -751,18 +751,21 @@ namespace
             const auto needs_tracking = [](const auto &region) {
                 return std::holds_alternative<tailgating::PassageTimingConfig>(region.second);
             };
-            if (std::ranges::all_of(config.tailgating_regions, needs_tracking))
+            auto &regions = config.tailgating_regions;
+            if (std::all_of(regions.cbegin(), regions.cend(), needs_tracking))
             {
                 throw std::invalid_argument("passage_timing requires --mode track_video");
             }
-            std::erase_if(config.tailgating_regions, [&](const auto &region) {
-                if (needs_tracking(region))
+            for (auto region = regions.begin(); region != regions.end();)
+            {
+                if (!needs_tracking(*region))
                 {
-                    std::cout << '[' << region.first << "] Skipping passage_timing region (requires --mode track_video)\n";
-                    return true;
+                    ++region;
+                    continue;
                 }
-                return false;
-            });
+                std::cout << '[' << region->first << "] Skipping passage_timing region (requires --mode track_video)\n";
+                region = regions.erase(region);
+            }
         }
         if (image_mode)
         {
