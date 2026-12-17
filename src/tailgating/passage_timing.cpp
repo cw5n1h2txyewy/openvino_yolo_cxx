@@ -342,14 +342,14 @@ namespace tailgating
         const std::string prefix = region_id.empty() ? "" : "[" + std::string(region_id) + "] ";
         const double geometry_label_scale = std::clamp(frame.cols / 1600.0, 0.48, 0.85);
         detect_utils::draw_geometry_label(
-            frame, prefix + "tracking_roi", cv::boundingRect(roi).tl() + cv::Point(0, -8), color, geometry_label_scale);
+            frame, prefix + "tracking_roi", cv::boundingRect(roi).tl() + cv::Point(0, -8), color, geometry_label_scale, 1, 4);
 
         const auto axis_start = pixel(this->config_.passage_axis[0]);
         const auto axis_end = pixel(this->config_.passage_axis[1]);
         const cv::Scalar axis_color(255, 170, 245);
         cv::arrowedLine(frame, axis_start, axis_end, axis_color, 2, cv::LINE_AA, 0, 0.08);
         detect_utils::draw_geometry_label(
-            frame, "passage_axis", (axis_start + axis_end) / 2 + cv::Point(8, -5), axis_color, geometry_label_scale);
+            frame, "passage_axis", (axis_start + axis_end) / 2 + cv::Point(8, -5), axis_color, geometry_label_scale, 1, 4);
 
         /// 参考线的事件、显示名称和绘制颜色。
         struct LineStyle
@@ -372,7 +372,7 @@ namespace tailgating
                 const auto end = pixel(line->second[1]);
                 cv::line(frame, start, end, line_color, 2, cv::LINE_AA);
                 const auto right = start.x > end.x ? start : end;
-                detect_utils::draw_geometry_label(frame, label, right + cv::Point(8, 5), line_color, geometry_label_scale);
+                detect_utils::draw_geometry_label(frame, label, right + cv::Point(8, 5), line_color, geometry_label_scale, 1, 4);
             }
         }
         std::string label = prefix + "Passage timing | People in ROI: " + std::to_string(result.people_count);
@@ -381,6 +381,6 @@ namespace tailgating
             label += " | Track IDs: [" + format_track_ids(result.track_ids) + "]";
         }
         label += " | Candidates: " + std::to_string(result.candidates.size());
-        detect_utils::draw_top_right_label(frame, label, color, label_y, 0.7);
+        detect_utils::draw_top_right_label(frame, label, color, label_y, 0.8, 2, 5);
     }
 }

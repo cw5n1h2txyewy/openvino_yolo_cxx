@@ -78,3 +78,20 @@
 - 用新对象文件重新链接并运行过线与 Track ID 回归夹具，覆盖插值、观测过期、方向、去重和分区标签。
 
 本地夹具、截图与日志位于忽略的 `out/build/x64-release-cxx17`，构建入口见 [README](../README.md#构建)。
+
+## REV-009 · 2026-12-17 · 标签文字粗细参数
+
+状态：初次引入参数的历史记录。现行参数顺序见 REV-010。
+
+- 两个公共绘制函数在 `outline_thickness` 后新增可选 `thickness`，几何标签默认 1 像素，右上角标签默认 2 像素。文字测量、位置计算和前景绘制使用同一个值。
+- MSVC x64 Release 的 C++17 和 C++20 构建通过。若本机 Ninja 使用旧的调用方对象文件导致链接失败，重编 `roi_occupancy.cpp`、`passage_timing.cpp` 后可完成链接。
+- `test-label-thickness.exe` 验证默认与显式粗细一致，以及自定义粗细对边缘标签、长状态标签和文字像素的影响。既有调用的正常和告警画面逐像素对比通过。C++17 站点图片命令正常生成输出。
+
+依据见[绘制接口](../src/utils/image_drawing.hpp)。本地测试夹具位于忽略的 `out/build/x64-release-cxx17`。
+
+## REV-010 · 2026-12-17 · 调整标签粗细参数顺序
+
+- 两个绘制接口的末尾参数统一为 `thickness, outline_thickness`。几何标签默认 `1, 4`，右上角标签默认 `2, 4`。`roi_occupancy` 的几何标签显式传 `1, 3`，右上角标签显式传 `2, 5`。使用旧位置参数的调用方需按新顺序更新并重新编译。
+- MSVC x64 Release 的 C++17 与 C++20 均构建通过。`test-label-order.exe` 检查默认值、单独指定文字粗细和同时指定两种粗细。两种尾随模式组合的正常和告警画面与调整前逐像素一致，站点图片输出也一致。
+
+依据见[绘制接口](../src/utils/image_drawing.hpp)和[区域人数绘制](../src/tailgating/roi_occupancy.cpp)。验证夹具位于忽略的 `out/build/x64-release-cxx17`。

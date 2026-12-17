@@ -28,14 +28,13 @@ namespace detect_utils
     }
 
     void draw_geometry_label(cv::Mat &image, const std::string &label, cv::Point anchor,
-                             const cv::Scalar &color, double font_scale, int outline_thickness)
+                             const cv::Scalar &color, double font_scale, int thickness, int outline_thickness)
     {
         if (image.empty() || label.empty())
         {
             return;
         }
         constexpr int padding = 4;
-        constexpr int thickness = 1;
         int baseline = 0;
         const auto size = cv::getTextSize(label, label_font, font_scale, thickness, &baseline);
         const int minimum_y = size.height + padding;
@@ -46,14 +45,13 @@ namespace detect_utils
     }
 
     void draw_top_right_label(cv::Mat &image, const std::string &label, const cv::Scalar &color,
-                              int vertical_offset, double font_scale, int outline_thickness)
+                              int vertical_offset, double font_scale, int thickness, int outline_thickness)
     {
         if (image.empty() || label.empty())
         {
             return;
         }
         constexpr int padding = 10;
-        constexpr int thickness = 2;
         // 缩小字号后重新测量，右侧边距以最终文字宽度为准。
         const int width = cv::getTextSize(label, label_font, font_scale, thickness, nullptr).width;
         const double available_width = std::max(1, image.cols - 2 * padding);

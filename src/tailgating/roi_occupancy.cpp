@@ -163,7 +163,7 @@ namespace tailgating
         if (!this->region_prefix_.empty() && !polygon.empty())
         {
             detect_utils::draw_geometry_label(
-                image, this->region_prefix_, cv::boundingRect(polygon).tl() + cv::Point(0, -8), color, 1.0, 3);
+                image, this->region_prefix_, cv::boundingRect(polygon).tl() + cv::Point(0, -8), color, 1.0, 1, 4);
         }
         std::string label = this->region_prefix_;
         label += alarm ? "TAILGATING - " : "";
@@ -172,6 +172,6 @@ namespace tailgating
         {
             label += " | Track IDs: [" + format_track_ids(result.track_ids) + "]";
         }
-        detect_utils::draw_top_right_label(image, label, color, label_y, 0.8, 5);
+        detect_utils::draw_top_right_label(image, label, color, label_y, 0.8, 2, 5);
     }
 }
