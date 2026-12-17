@@ -157,15 +157,15 @@ namespace tailgating
         const bool alarm = result.alarm_active();
         const cv::Scalar color = alarm ? cv::Scalar(0, 0, 255) : cv::Scalar(0, 255, 0);
         const auto polygon = gate_polygon(image.size(), this->normalized_roi_);
-        detect_utils::draw_closed_polygon(image, polygon, color, 3);
+        detect_utils::draw_closed_polygon(image, polygon, color, 2);
         if (!this->region_prefix_.empty() && !polygon.empty())
         {
-            constexpr double scale = 0.55;
+            constexpr double scale = 1.0;
             const auto text_size = cv::getTextSize(this->region_prefix_, cv::FONT_HERSHEY_SIMPLEX, scale, 1, nullptr);
             const auto bounds = cv::boundingRect(polygon);
             const cv::Point origin(
                 std::min(bounds.x, std::max(0, image.cols - text_size.width - 4)),
-                std::max(bounds.y - 5, text_size.height + 4));
+                std::max(bounds.y - 8, text_size.height + 4));
             cv::putText(image, this->region_prefix_, origin, cv::FONT_HERSHEY_SIMPLEX, scale, cv::Scalar(0, 0, 0), 3, cv::LINE_AA);
             cv::putText(image, this->region_prefix_, origin, cv::FONT_HERSHEY_SIMPLEX, scale, color, 1, cv::LINE_AA);
         }
