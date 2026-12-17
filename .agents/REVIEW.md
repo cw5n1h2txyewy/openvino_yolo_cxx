@@ -95,3 +95,10 @@
 - MSVC x64 Release 的 C++17 与 C++20 均构建通过。`test-label-order.exe` 检查默认值、单独指定文字粗细和同时指定两种粗细。两种尾随模式组合的正常和告警画面与调整前逐像素一致，站点图片输出也一致。
 
 依据见[绘制接口](../src/utils/image_drawing.hpp)和[区域人数绘制](../src/tailgating/roi_occupancy.cpp)。验证夹具位于忽略的 `out/build/x64-release-cxx17`。
+
+## REV-011 · 2026-12-17 · 观测间隔默认值为 0.5 秒
+
+- JSON 读取 `trajectory.max_sample_gap` 时沿用 `PassageTimingConfig` 的 0.5 秒默认值。省略 `trajectory` 或其中的字段时均生效，显式配置的正数优先。
+- MSVC x64 Release 的 C++17 和 C++20 均构建通过。`test-default-sample-gap.exe` 验证省略、显式 0.3 秒、无效零值，以及相邻观测恰好 0.5 秒仍能过线、大于 0.5 秒重新采样。混合跟踪对省略 `trajectory` 和空对象的两个区域均输出时间差候选。
+
+依据见[配置解析](../src/tailgating/passage_timing_config.cpp)和[参数说明](../README.md#通道几何和轨迹)。本地验证夹具与日志位于忽略的 `out/build/x64-release-cxx17`。

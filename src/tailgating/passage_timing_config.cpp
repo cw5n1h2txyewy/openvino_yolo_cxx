@@ -133,7 +133,8 @@ namespace tailgating
         }
 
         const auto trajectory = config.value("trajectory", Json::object());
-        result.max_sample_gap = read_number(trajectory.value("max_sample_gap", Json(0.3)), "trajectory.max_sample_gap");
+        result.max_sample_gap = read_number(
+            trajectory.value("max_sample_gap", Json(result.max_sample_gap)), "trajectory.max_sample_gap");
         const auto &timing = config.at("time_detection");
         result.history_duration = read_number(timing.value("history_duration", Json(10.0)), "time_detection.history_duration");
         if (result.max_sample_gap <= 0 || result.history_duration <= 0)

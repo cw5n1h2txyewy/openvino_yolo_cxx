@@ -153,20 +153,25 @@ Set-Location out/build/x64-release
 
 #### 通道几何和轨迹
 
-以下字段均位于 `tailgating.<区域标识>.passage_timing` 下。视频中会标出区域标识、`tracking_roi`、`passage_axis`、已配置的 L1／L2／L3 和 `roi_exit_edge`。通行轴箭头指向出口。参考线的端点须处于观测区内或边界上，且参考线须横跨通行方向。启用规则引用某个过线事件时，须配置对应参考线。
+以下字段均位于 `tailgating.<区域标识>.passage_timing` 下。区域选择 `passage_timing` 时，`geometry` 必须包含 `tracking_roi` 和完整的 `passage_axis`。其余几何字段按启用规则的 `previous_event` 和 `current_event` 决定。
 
-| 字段 | 作用 |
-| --- | --- |
-| `anchor` | 进区、过线和出区共用的人体框定位点。支持[预设名称或相对坐标](#人体框定位点)，缺省时取中心。 |
-| `geometry.tracking_roi` | 通道观测区多边形，至少三个依次排列的顶点，面积须大于零。用于判断进入、离开及通道内的过线。 |
-| `geometry.passage_axis.start` / `end` | 通行轴的入口端和出口端，使用两个不同的点。从 `start` 到 `end` 定义正向。 |
-| `geometry.lines.entry` | L1 入口线，两个端点组成一条有限线段。正向穿越产生 `entry_cross`。 |
-| `geometry.lines.pass` | L2 判定线，两个端点组成一条有限线段。正向穿越产生 `pass_cross`。 |
-| `geometry.lines.exit` | L3 出口参考线，两个端点组成一条有限线段。正向穿越产生 `exit_cross`。 |
-| `geometry.roi_exit_edge` | 观测区出口边的起点索引，从 0 开始。出口边连接该顶点和下一个顶点，最后一个顶点连接第一个。正向穿出该边产生 `roi_exit`，启用引用此事件的规则时必填。 |
-| `trajectory.max_sample_gap` | 两次轨迹观测可用来插值过线的最大间隔，单位为秒，须大于零。默认 `0.5`，超过此值的轨迹间隔跳过插值。 |
+| 字段 | 何时必填 | 作用 |
+| --- | --- | --- |
+| `geometry.tracking_roi` | 始终必填。 | 通道观测区多边形，至少三个依次排列的顶点，面积须大于零。用于判断进入、离开及通道内的过线。 |
+| `geometry.passage_axis.start` / `end` | 两个端点始终必填。 | 通行轴的入口端和出口端，使用两个不同的点。从 `start` 到 `end` 定义正向。 |
+| `geometry.lines` | 启用的规则使用 L1、L2 或 L3 过线事件时必填。 | 可只填写用到的参考线。没有规则使用这三类事件时，可以省略或设为 `{}`。 |
+| `geometry.lines.entry` | 任一启用规则的任一参考事件是 `entry_cross` 时必填。 | L1 入口线，正向穿越产生 `entry_cross`。 |
+| `geometry.lines.pass` | 任一启用规则的任一参考事件是 `pass_cross` 时必填。 | L2 判定线，正向穿越产生 `pass_cross`。 |
+| `geometry.lines.exit` | 任一启用规则的任一参考事件是 `exit_cross` 时必填。 | L3 出口参考线，正向穿越产生 `exit_cross`。 |
+| `geometry.roi_exit_edge` | 任一启用规则的任一参考事件是 `roi_exit` 时必填。 | 观测区出口边的起点索引，从 0 开始。出口边连接该顶点和下一个顶点，最后一个顶点连接第一个。 |
+| `anchor` | 可省略。 | 进区、过线和出区共用的人体框定位点。支持[预设名称或相对坐标](#人体框定位点)，缺省时取中心。 |
+| `trajectory.max_sample_gap` | 可省略。 | 两次轨迹观测可用来插值过线的最大间隔，单位为秒，须大于零。默认 `0.5`，超过此间隔时从当前观测重新采样。 |
 
-`roi_enter` 表示目标从观测区外进入区内，允许从任意边进入，与通行轴方向无关。启用的规则引用 `entry_cross` 时才需要配置 L1。
+只用 `roi_enter` 比较进入观测区的间隔时，保留 `tracking_roi` 和 `passage_axis` 即可。人员可以从任意边进区。只比较 `roi_exit` 时，再加上 `roi_exit_edge` 即可。
+
+将 `time_detection.enabled` 设为 `false` 时，两个基础字段仍必填，`lines` 和 `roi_exit_edge` 可以省略。已填写的参考线和出口边仍会校验并绘制。参考线须提供两个位于观测区内或边界上的端点，参考线和出口边都须横跨通行方向。
+
+以示例的 L2–L2、L3–L3 两条启用规则为例，几何配置只需基础字段加上 `lines.pass` 和 `lines.exit`。可以省略 `lines.entry` 和 `roi_exit_edge`。示例中的 `gate_a` 当前选择 `roi_occupancy`，其预留的 `passage_timing.geometry` 会在切换到 `passage_timing` 时读取。[示例配置](models/metadata.json)
 
 ##### 通行轴与正向过线
 
@@ -184,8 +189,6 @@ Set-Location out/build/x64-release
 - `roi_exit_edge` 指定观测区的哪一条边是出口。人体框定位点沿通行方向穿过该边、从区域内到达区域外时产生 `roi_exit`，适合比较两人实际从出口离开观测区的间隔。指定出口边可以区分正向离开、侧向离开和入口折返。
 
 示例中 L3 位于 `y = 0.851`。`roi_exit_edge: 2` 指向索引为 `2` 的顶点，也就是列表中的第三个顶点。它与第四个顶点组成 `y = 0.905` 处的观测区下边。人员可能已经穿过 L3，此时仍在观测区内。
-
-示例启用的是 L2–L2 和 L3–L3 时间差规则，因此可以省略 `roi_exit_edge`。当启用的规则将 `roi_exit` 用作前方或后方参考事件时，这个字段才是必填项。[示例配置](models/metadata.json)
 
 #### 时间差规则
 
