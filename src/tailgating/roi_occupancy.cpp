@@ -6,6 +6,8 @@
 #include <string>
 #include <opencv2/imgproc.hpp>
 #include "global_vars.hpp"
+#include "utils/cv_math.hpp"
+#include "utils/image_drawing.hpp"
 #include "utils/point_polygon_test.hpp"
 
 namespace tailgating
@@ -29,7 +31,7 @@ namespace tailgating
             polygon.reserve(normalized_roi.size());
             for (const auto &point : normalized_roi)
             {
-                polygon.emplace_back(cvRound(point.x * (image_size.width - 1)), cvRound(point.y * (image_size.height - 1)));
+                polygon.push_back(detect_utils::normalized_to_pixel(point, image_size));
             }
             return polygon;
         }
@@ -160,14 +162,8 @@ namespace tailgating
         detect_utils::draw_closed_polygon(image, polygon, color, 2);
         if (!this->region_prefix_.empty() && !polygon.empty())
         {
-            constexpr double scale = 1.0;
-            const auto text_size = cv::getTextSize(this->region_prefix_, cv::FONT_HERSHEY_SIMPLEX, scale, 1, nullptr);
-            const auto bounds = cv::boundingRect(polygon);
-            const cv::Point origin(
-                std::min(bounds.x, std::max(0, image.cols - text_size.width - 4)),
-                std::max(bounds.y - 8, text_size.height + 4));
-            cv::putText(image, this->region_prefix_, origin, cv::FONT_HERSHEY_SIMPLEX, scale, cv::Scalar(0, 0, 0), 3, cv::LINE_AA);
-            cv::putText(image, this->region_prefix_, origin, cv::FONT_HERSHEY_SIMPLEX, scale, color, 1, cv::LINE_AA);
+            detect_utils::draw_geometry_label(
+                image, this->region_prefix_, cv::boundingRect(polygon).tl() + cv::Point(0, -8), color, 1.0, 3);
         }
         std::string label = this->region_prefix_;
         label += alarm ? "TAILGATING - " : "";
@@ -176,17 +172,6 @@ namespace tailgating
         {
             label += " | Track IDs: [" + format_track_ids(result.track_ids) + "]";
         }
-        constexpr double default_font_scale = 0.8;
-        constexpr int label_padding = 10;
-        // Track ID 较多时先缩放，再用实际文字宽度计算右上角的起点。
-        const int text_width = cv::getTextSize(label, cv::FONT_HERSHEY_SIMPLEX, default_font_scale, 2, nullptr).width;
-        const double available_width = std::max(1, image.cols - 2 * label_padding);
-        const double font_scale = default_font_scale * std::min(1.0, available_width / text_width);
-        const auto label_size = cv::getTextSize(label, cv::FONT_HERSHEY_SIMPLEX, font_scale, 2, nullptr);
-        const cv::Point label_origin(
-            std::max(0, image.cols - label_padding - label_size.width),
-            label_y + label_padding + label_size.height);
-        cv::putText(image, label, label_origin, cv::FONT_HERSHEY_SIMPLEX, font_scale, cv::Scalar(0, 0, 0), 5, cv::LINE_AA);
-        cv::putText(image, label, label_origin, cv::FONT_HERSHEY_SIMPLEX, font_scale, color, 2, cv::LINE_AA);
+        detect_utils::draw_top_right_label(image, label, color, label_y, 0.8, 5);
     }
 }

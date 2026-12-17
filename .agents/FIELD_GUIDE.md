@@ -64,3 +64,11 @@
 - 替换过线插值或历史清理时，覆盖交点在轨迹起点、观测间隔等于或大于 `trajectory.max_sample_gap`、会话过期及过期后新会话可配对。检查混合配置下非跟踪模式仍逐区跳过时间差检测。
 
 依据见[兼容构建说明](../README.md#构建)、[采样和清理逻辑](../src/tailgating/passage_timing.cpp)和[验证 REV-007](REVIEW.md)。
+
+## FG-009 · 2026-12-17 · 共用绘制标签与像素换算
+
+- 区域、参考线等几何旁的标签用 `detect_utils::draw_geometry_label`。右上角逐区状态用 `detect_utils::draw_top_right_label`，传入行偏移，长标签按可用宽度缩放。
+- `normalized_to_pixel` 将归一化坐标 1 映射到最后一个像素，并按输入点的精度计算。区域人数方法传入 `Point2f`，通行时间差的几何绘制沿用 `Point2d`。重构坐标换算时用接近半像素的点核对取整。
+- 绘制回归可逐像素比较正常与告警画面，再单独检查画面边缘的标签。几何标签统一使用画面边距，贴边 ROI 名称可能随边距调整位置。
+
+依据见[绘制接口](../src/utils/image_drawing.hpp)、[坐标换算](../src/utils/cv_math.hpp)和[验证 REV-008](REVIEW.md)。

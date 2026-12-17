@@ -77,6 +77,7 @@ set(SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/tailgating/region_config.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/tailgating/region_detectors.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/utils/functions.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/utils/image_drawing.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/utils/point_polygon_test.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/utils/cv_math.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ByteTrack/BYTETracker.cpp

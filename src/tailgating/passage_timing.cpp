@@ -14,6 +14,7 @@
 #include <opencv2/imgproc.hpp>
 #include "global_vars.hpp"
 #include "utils/cv_math.hpp"
+#include "utils/image_drawing.hpp"
 #include "utils/point_polygon_test.hpp"
 
 namespace tailgating
@@ -123,29 +124,6 @@ namespace tailgating
                 return std::nullopt;
             }
             return crossing_fraction(line, from, to);
-        }
-
-        /**
-         * @brief 在几何图元旁绘制带暗色描边的标签。
-         * @param[in,out] frame 待叠加的原图。
-         * @param[in] label 和配置字段对应的名称。
-         * @param[in] anchor 标签基线的首选起点，使用原图像素坐标。
-         * @param[in] color 与几何图元一致的颜色。
-         */
-        void draw_geometry_label(
-            cv::Mat &frame, const std::string &label, cv::Point anchor, const cv::Scalar &color)
-        {
-            constexpr int padding = 4;
-            constexpr int font = cv::FONT_HERSHEY_SIMPLEX;
-            const double scale = std::clamp(frame.cols / 1600.0, 0.48, 0.85);
-            int baseline = 0;
-            const auto size = cv::getTextSize(label, font, scale, 1, &baseline);
-            const int minimum_y = size.height + padding;
-            const cv::Point origin{
-                std::clamp(anchor.x, padding, std::max(padding, frame.cols - size.width - padding)),
-                std::clamp(anchor.y, minimum_y, std::max(minimum_y, frame.rows - baseline - padding))};
-            cv::putText(frame, label, origin, font, scale, cv::Scalar(0, 0, 0), 4, cv::LINE_AA);
-            cv::putText(frame, label, origin, font, scale, color, 1, cv::LINE_AA);
         }
     }
 
@@ -350,8 +328,8 @@ namespace tailgating
     void PassageTiming::draw_occupancy(
         cv::Mat &frame, const PassageTimingResult &result, std::string_view region_id, int label_y) const
     {
-        const auto pixel = [&](const cv::Point2d &point) {
-            return cv::Point(cvRound(point.x * (frame.cols - 1)), cvRound(point.y * (frame.rows - 1)));
+        const auto pixel = [image_size = frame.size()](const cv::Point2d &point) {
+            return detect_utils::normalized_to_pixel(point, image_size);
         };
         std::vector<cv::Point> roi;
         roi.reserve(this->config_.tracking_roi.size());
@@ -362,13 +340,16 @@ namespace tailgating
         const cv::Scalar color = result.candidates.empty() ? cv::Scalar(0, 200, 255) : cv::Scalar(0, 0, 255);
         detect_utils::draw_closed_polygon(frame, roi, color, 2);
         const std::string prefix = region_id.empty() ? "" : "[" + std::string(region_id) + "] ";
-        draw_geometry_label(frame, prefix + "tracking_roi", cv::boundingRect(roi).tl() + cv::Point(0, -8), color);
+        const double geometry_label_scale = std::clamp(frame.cols / 1600.0, 0.48, 0.85);
+        detect_utils::draw_geometry_label(
+            frame, prefix + "tracking_roi", cv::boundingRect(roi).tl() + cv::Point(0, -8), color, geometry_label_scale);
 
         const auto axis_start = pixel(this->config_.passage_axis[0]);
         const auto axis_end = pixel(this->config_.passage_axis[1]);
         const cv::Scalar axis_color(255, 170, 245);
         cv::arrowedLine(frame, axis_start, axis_end, axis_color, 2, cv::LINE_AA, 0, 0.08);
-        draw_geometry_label(frame, "passage_axis", (axis_start + axis_end) / 2 + cv::Point(8, -5), axis_color);
+        detect_utils::draw_geometry_label(
+            frame, "passage_axis", (axis_start + axis_end) / 2 + cv::Point(8, -5), axis_color, geometry_label_scale);
 
         /// 参考线的事件、显示名称和绘制颜色。
         struct LineStyle
@@ -391,7 +372,7 @@ namespace tailgating
                 const auto end = pixel(line->second[1]);
                 cv::line(frame, start, end, line_color, 2, cv::LINE_AA);
                 const auto right = start.x > end.x ? start : end;
-                draw_geometry_label(frame, label, right + cv::Point(8, 5), line_color);
+                detect_utils::draw_geometry_label(frame, label, right + cv::Point(8, 5), line_color, geometry_label_scale);
             }
         }
         std::string label = prefix + "Passage timing | People in ROI: " + std::to_string(result.people_count);
@@ -400,15 +381,6 @@ namespace tailgating
             label += " | Track IDs: [" + format_track_ids(result.track_ids) + "]";
         }
         label += " | Candidates: " + std::to_string(result.candidates.size());
-        constexpr int font = cv::FONT_HERSHEY_SIMPLEX;
-        constexpr double default_scale = 0.7;
-        constexpr int padding = 10;
-        const int text_width = cv::getTextSize(label, font, default_scale, 2, nullptr).width;
-        const double available_width = std::max(1, frame.cols - 2 * padding);
-        const double scale = default_scale * std::min(1.0, available_width / text_width);
-        const auto size = cv::getTextSize(label, font, scale, 2, nullptr);
-        const cv::Point origin(std::max(0, frame.cols - size.width - padding), label_y + size.height + padding);
-        cv::putText(frame, label, origin, font, scale, cv::Scalar(0, 0, 0), 4, cv::LINE_AA);
-        cv::putText(frame, label, origin, font, scale, color, 2, cv::LINE_AA);
+        detect_utils::draw_top_right_label(frame, label, color, label_y, 0.7);
     }
 }

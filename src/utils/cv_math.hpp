@@ -10,6 +10,18 @@ namespace detect_utils
     constexpr double eps = 1e-12;
 
     /**
+     * @brief 将归一化坐标映射到原图的整数像素。
+     * @param[in] point 相对于原图左上角的归一化坐标，分量范围为 [0, 1]。
+     * @param[in] image_size 原图尺寸，宽和高均为正数。
+     * @return 按输入坐标精度缩放并用 cvRound 取整的像素坐标。分量 1 对应最后一个像素。
+     */
+    template <typename Coordinate>
+    cv::Point normalized_to_pixel(const cv::Point_<Coordinate> &point, cv::Size image_size)
+    {
+        return {cvRound(point.x * (image_size.width - 1)), cvRound(point.y * (image_size.height - 1))};
+    }
+
+    /**
      * @brief 计算两个二维点之间的距离
      * @param point1 第一个点
      * @param point2 第二个点
