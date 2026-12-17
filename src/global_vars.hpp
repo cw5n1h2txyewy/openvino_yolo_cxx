@@ -7,8 +7,7 @@
 #include <map>
 #include <optional>
 #include <opencv2/opencv.hpp>
-#include "tailgating/passage_timing.hpp"
-#include "tailgating/roi_occupancy.hpp"
+#include "tailgating/region_config.hpp"
 
 namespace Global
 {
@@ -133,8 +132,7 @@ namespace Global
     {
         DetectConfig detect_config;
         TrackConfig track_config;
-        std::optional<tailgating::RoiOccupancyConfig> roi_occupancy;
-        std::optional<tailgating::PassageTimingConfig> passage_timing;
+        tailgating::RegionConfigs tailgating_regions;
     };
 
     enum class Direction

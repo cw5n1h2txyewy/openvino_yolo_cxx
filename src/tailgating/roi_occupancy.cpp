@@ -1,4 +1,5 @@
 #include "tailgating/roi_occupancy.hpp"
+#include "tailgating/track_id_format.hpp"
 
 #include <algorithm>
 #include <ostream>
@@ -46,25 +47,6 @@ namespace tailgating
         {
             return box.class_name == "person" && detect_utils::box_polygon_test(box, polygon, anchor) >= 0;
         }
-
-        /**
-         * @brief 格式化标签和日志共用的 Track ID 列表。
-         * @param[in] ids 已按显示顺序排列的 Track ID。
-         * @return 以逗号和空格分隔的 ID 文本，列表为空时返回空字符串。
-         */
-        std::string format_track_ids(const std::vector<std::uint64_t> &ids)
-        {
-            std::string text;
-            for (const auto id : ids)
-            {
-                if (!text.empty())
-                {
-                    text += ", ";
-                }
-                text += std::to_string(id);
-            }
-            return text;
-        }
     }
 
     bool OccupancyResult::alarm_active() const
@@ -73,8 +55,10 @@ namespace tailgating
     }
 
     RoiOccupancy::RoiOccupancy(
-        const std::vector<cv::Point2f> &normalized_roi, std::ostream *log, detect_utils::BoxAnchor anchor)
-        : normalized_roi_(normalized_roi), anchor_(anchor), log_(log)
+        const std::vector<cv::Point2f> &normalized_roi, std::ostream *log, detect_utils::BoxAnchor anchor,
+        std::string_view region_id)
+        : normalized_roi_(normalized_roi), anchor_(anchor), log_(log),
+          region_prefix_(region_id.empty() ? "" : "[" + std::string(region_id) + "] ")
     {
     }
 
@@ -106,7 +90,7 @@ namespace tailgating
         auto result = count_detected_people(image_size, boxes);
         if (this->log_)
         {
-            *this->log_ << "People in gate: " << result.people_count
+            *this->log_ << this->region_prefix_ << "People in gate: " << result.people_count
                         << ", tailgating: " << (result.alarm_active() ? "ALARM" : "clear") << '\n';
         }
         return result;
@@ -127,7 +111,7 @@ namespace tailgating
         // 每帧都返回实际占用情况，日志只在报警或解除时写入。
         if (this->log_ && alarm != this->previous_alarm_)
         {
-            *this->log_ << "Frame " << frame_number << ", people in gate: " << result.people_count
+            *this->log_ << this->region_prefix_ << "Frame " << frame_number << ", people in gate: " << result.people_count
                         << ", tailgating: " << (alarm ? "ALARM" : "clear") << '\n';
             this->previous_alarm_ = alarm;
         }
@@ -162,19 +146,32 @@ namespace tailgating
         // 同组 ID 重现时仍返回本帧结果，仅抑制重复的告警日志。
         if (this->log_ && result.alarm_active() && this->reported_groups_.insert(ids).second)
         {
-            *this->log_ << "Frame " << frame_number << ", people in gate: " << result.people_count
+            *this->log_ << this->region_prefix_ << "Frame " << frame_number << ", people in gate: " << result.people_count
                         << ", tailgating: ALARM, track IDs: [" << format_track_ids(ids) << "]\n";
         }
         return result;
     }
 
-    void RoiOccupancy::draw_occupancy(cv::Mat &image, const OccupancyResult &result) const
+    void RoiOccupancy::draw_occupancy(cv::Mat &image, const OccupancyResult &result, int label_y) const
     {
         const bool alarm = result.alarm_active();
         const cv::Scalar color = alarm ? cv::Scalar(0, 0, 255) : cv::Scalar(0, 255, 0);
         const auto polygon = gate_polygon(image.size(), this->normalized_roi_);
         detect_utils::draw_closed_polygon(image, polygon, color, 3);
-        std::string label = std::string(alarm ? "TAILGATING - " : "") + "People in gate: " + std::to_string(result.people_count);
+        if (!this->region_prefix_.empty() && !polygon.empty())
+        {
+            constexpr double scale = 0.55;
+            const auto text_size = cv::getTextSize(this->region_prefix_, cv::FONT_HERSHEY_SIMPLEX, scale, 1, nullptr);
+            const auto bounds = cv::boundingRect(polygon);
+            const cv::Point origin(
+                std::min(bounds.x, std::max(0, image.cols - text_size.width - 4)),
+                std::max(bounds.y - 5, text_size.height + 4));
+            cv::putText(image, this->region_prefix_, origin, cv::FONT_HERSHEY_SIMPLEX, scale, cv::Scalar(0, 0, 0), 3, cv::LINE_AA);
+            cv::putText(image, this->region_prefix_, origin, cv::FONT_HERSHEY_SIMPLEX, scale, color, 1, cv::LINE_AA);
+        }
+        std::string label = this->region_prefix_;
+        label += alarm ? "TAILGATING - " : "";
+        label += "Roi occupancy | People in ROI: " + std::to_string(result.people_count);
         if (!result.track_ids.empty())
         {
             label += " | Track IDs: [" + format_track_ids(result.track_ids) + "]";
@@ -188,7 +185,7 @@ namespace tailgating
         const auto label_size = cv::getTextSize(label, cv::FONT_HERSHEY_SIMPLEX, font_scale, 2, nullptr);
         const cv::Point label_origin(
             std::max(0, image.cols - label_padding - label_size.width),
-            label_padding + label_size.height);
+            label_y + label_padding + label_size.height);
         cv::putText(image, label, label_origin, cv::FONT_HERSHEY_SIMPLEX, font_scale, cv::Scalar(0, 0, 0), 5, cv::LINE_AA);
         cv::putText(image, label, label_origin, cv::FONT_HERSHEY_SIMPLEX, font_scale, color, 2, cv::LINE_AA);
     }

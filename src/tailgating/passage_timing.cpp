@@ -6,6 +6,7 @@
  *          时间以调用方传入的取帧时刻为基准，绘制直接使用已生成的候选。
  */
 #include "tailgating/passage_timing.hpp"
+#include "tailgating/track_id_format.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -95,7 +96,7 @@ namespace tailgating
          * @param[in] color 与几何图元一致的颜色。
          */
         void draw_geometry_label(
-            cv::Mat &frame, const char *label, cv::Point anchor, const cv::Scalar &color)
+            cv::Mat &frame, const std::string &label, cv::Point anchor, const cv::Scalar &color)
         {
             constexpr int padding = 4;
             constexpr int font = cv::FONT_HERSHEY_SIMPLEX;
@@ -118,11 +119,9 @@ namespace tailgating
     {
         EventTimes events{};
         const auto &roi = this->config_.tracking_roi;
-        const bool was_inside = cv::pointPolygonTest(roi, previous.point, false) >= 0;
-        const bool is_inside = cv::pointPolygonTest(roi, current.point, false) >= 0;
 
         // roi_enter 由区域外到区域内的变化触发，适用于从任意一条边进入。
-        if (!was_inside && is_inside)
+        if (!previous.inside_roi && current.inside_roi)
         {
             std::optional<double> entry;
             for (std::size_t index = 0; index < roi.size(); ++index)
@@ -148,7 +147,7 @@ namespace tailgating
         for (const auto &[event, line] : this->config_.lines)
         {
             // roi_exit 同时需要跨出观测区和正向穿过指定的出口边。
-            if (event == PassageEvent::roi_exit && (!was_inside || is_inside))
+            if (event == PassageEvent::roi_exit && (!previous.inside_roi || current.inside_roi))
             {
                 continue;
             }
@@ -221,7 +220,7 @@ namespace tailgating
         return candidates;
     }
 
-    std::vector<PassageTimingCandidate> PassageTiming::detect_tracked_frame(
+    PassageTimingResult PassageTiming::detect_tracked_frame(
         cv::Size image_size, const std::vector<Global::YoloDetectBox> &track_boxes, double timestamp_seconds)
     {
         if (image_size.width < 2 || image_size.height < 2 || !std::isfinite(timestamp_seconds) ||
@@ -242,6 +241,8 @@ namespace tailgating
         });
 
         const cv::Point2d pixel_scale{static_cast<double>(image_size.width - 1), static_cast<double>(image_size.height - 1)};
+        const auto &roi = this->config_.tracking_roi;
+        PassageTimingResult result;
         bool events_changed = false;
         for (const auto &box : track_boxes)
         {
@@ -251,17 +252,24 @@ namespace tailgating
             }
             const auto anchor_point = detect_utils::box_anchor_point(box, this->config_.anchor);
             const cv::Point2d point{anchor_point.x / pixel_scale.x, anchor_point.y / pixel_scale.y};
-            // sample 是指向目标元素的迭代器; first_observation 为 true 表示本次新插入, false 表示键已存在（未修改原值）
-            const auto [sample, first_observation] =
-                this->observations_.try_emplace(box.track_id, Observation{point, timestamp_seconds});
+            Observation current{point, timestamp_seconds, cv::pointPolygonTest(roi, point, false) >= 0};
+            const auto [sample, first_observation] = this->observations_.try_emplace(box.track_id, current);
             auto &previous = sample->second;
-            // 首次观测仅作为下一段轨迹的起点，每个 Track ID 在同一帧统一采样一次。
-            if (first_observation || previous.seconds == timestamp_seconds)
+            // 每个 Track ID 在同一帧只采样一次。首次观测可计入人数，下一次观测时才有轨迹线段。
+            if (!first_observation && previous.seconds == timestamp_seconds)
+            {
+                continue;
+            }
+            if (current.inside_roi)
+            {
+                result.track_ids.push_back(box.track_id);
+            }
+            if (first_observation)
             {
                 continue;
             }
 
-            Observation current{point, timestamp_seconds, previous.session_id};
+            current.session_id = previous.session_id;
             const auto events = observe_events(previous, current, pixel_scale);
             if (std::any_of(events.begin(), events.end(), [](const auto &time) { return time.has_value(); }))
             {
@@ -283,18 +291,25 @@ namespace tailgating
                     }
                 }
             }
-            if (cv::pointPolygonTest(this->config_.tracking_roi, point, false) < 0)
+            if (!current.inside_roi)
             {
                 // 离开区域后解除轨迹与本次会话的关联，历史事件仍可用于匹配后续人员。
                 current.session_id = 0;
             }
             previous = current;
         }
+        std::ranges::sort(result.track_ids);
+        result.people_count = result.track_ids.size();
         // 收齐同一帧内所有人的事件后再匹配，减少跟踪框遍历顺序对配对的影响。
-        return events_changed ? match_candidates(timestamp_seconds) : std::vector<PassageTimingCandidate>{};
+        if (events_changed)
+        {
+            result.candidates = match_candidates(timestamp_seconds);
+        }
+        return result;
     }
 
-    void PassageTiming::draw_occupancy(cv::Mat &frame, const std::vector<PassageTimingCandidate> &candidates) const
+    void PassageTiming::draw_occupancy(
+        cv::Mat &frame, const PassageTimingResult &result, std::string_view region_id, int label_y) const
     {
         const auto pixel = [&](const cv::Point2d &point) {
             return cv::Point(cvRound(point.x * (frame.cols - 1)), cvRound(point.y * (frame.rows - 1)));
@@ -305,9 +320,10 @@ namespace tailgating
         {
             roi.push_back(pixel(point));
         }
-        const cv::Scalar color = candidates.empty() ? cv::Scalar(0, 200, 255) : cv::Scalar(0, 0, 255);
+        const cv::Scalar color = result.candidates.empty() ? cv::Scalar(0, 200, 255) : cv::Scalar(0, 0, 255);
         detect_utils::draw_closed_polygon(frame, roi, color, 2);
-        draw_geometry_label(frame, "tracking_roi", cv::boundingRect(roi).tl() + cv::Point(0, -8), color);
+        const std::string prefix = region_id.empty() ? "" : "[" + std::string(region_id) + "] ";
+        draw_geometry_label(frame, prefix + "tracking_roi", cv::boundingRect(roi).tl() + cv::Point(0, -8), color);
 
         const auto axis_start = pixel(this->config_.passage_axis[0]);
         const auto axis_end = pixel(this->config_.passage_axis[1]);
@@ -339,14 +355,21 @@ namespace tailgating
                 draw_geometry_label(frame, label, right + cv::Point(8, 5), line_color);
             }
         }
-        if (!candidates.empty())
+        std::string label = prefix + "Passage timing | People in ROI: " + std::to_string(result.people_count);
+        if (!result.track_ids.empty())
         {
-            const std::string label = "Passage timing candidates: " + std::to_string(candidates.size());
-            constexpr double font_scale = 0.7;
-            constexpr int padding = 10;
-            const auto size = cv::getTextSize(label, cv::FONT_HERSHEY_SIMPLEX, font_scale, 2, nullptr);
-            const cv::Point origin(std::max(0, frame.cols - size.width - padding), size.height + padding);
-            cv::putText(frame, label, origin, cv::FONT_HERSHEY_SIMPLEX, font_scale, color, 2, cv::LINE_AA);
+            label += " | Track IDs: [" + format_track_ids(result.track_ids) + "]";
         }
+        label += " | Candidates: " + std::to_string(result.candidates.size());
+        constexpr int font = cv::FONT_HERSHEY_SIMPLEX;
+        constexpr double default_scale = 0.7;
+        constexpr int padding = 10;
+        const int text_width = cv::getTextSize(label, font, default_scale, 2, nullptr).width;
+        const double available_width = std::max(1, frame.cols - 2 * padding);
+        const double scale = default_scale * std::min(1.0, available_width / text_width);
+        const auto size = cv::getTextSize(label, font, scale, 2, nullptr);
+        const cv::Point origin(std::max(0, frame.cols - size.width - padding), label_y + size.height + padding);
+        cv::putText(frame, label, origin, font, scale, cv::Scalar(0, 0, 0), 4, cv::LINE_AA);
+        cv::putText(frame, label, origin, font, scale, color, 2, cv::LINE_AA);
     }
 }

@@ -107,56 +107,61 @@
         "min_hits": 3
     },
     "tailgating": {
-        "method": "roi_occupancy",
-        "roi_occupancy": {
-            "anchor": "center",
-            "roi": [
-                [0.413, 0.449],
-                [0.556, 0.449],
-                [0.558, 0.857],
-                [0.406, 0.857]
-            ]
-        },
-        "passage_timing": {
-            "anchor": "center",
-            "geometry": {
-                "tracking_roi": [[0.410, 0.405], [0.557, 0.405], [0.559, 0.905], [0.406, 0.905]],
-                "passage_axis": {"start": [0.484, 0.440], "end": [0.484, 0.855]},
-                "lines": {
-                    "entry": [[0.415, 0.455], [0.553, 0.455]],
-                    "pass": [[0.415, 0.675], [0.554, 0.675]],
-                    "exit": [[0.413, 0.851], [0.555, 0.851]]
-                },
-                "roi_exit_edge": 2
-            },
-            "trajectory": {"max_sample_gap": 0.3},
-            "time_detection": {
-                "enabled": true,
-                "rule_mode": "any",
-                "history_duration": 10.0,
-                "rules": [
-                    {
-                        "name": "pass_interval",
-                        "enabled": true,
-                        "previous_event": "pass_cross",
-                        "current_event": "pass_cross",
-                        "min_interval": 1.0
-                    },
-                    {
-                        "name": "exit_interval",
-                        "enabled": true,
-                        "previous_event": "exit_cross",
-                        "current_event": "exit_cross",
-                        "min_interval": 1.0
-                    },
-                    {
-                        "name": "passage_overlap",
-                        "enabled": false,
-                        "previous_event": "exit_cross",
-                        "current_event": "pass_cross",
-                        "min_interval": 0.0
-                    }
+        "gate_a": {
+            "method": "roi_occupancy",
+            "roi_occupancy": {
+                "anchor": "center",
+                "roi": [
+                    [0.413, 0.449],
+                    [0.556, 0.449],
+                    [0.558, 0.857],
+                    [0.406, 0.857]
                 ]
+            }
+        },
+        "gate_b": {
+            "method": "passage_timing",
+            "passage_timing": {
+                "anchor": "center",
+                "geometry": {
+                    "tracking_roi": [[0.565, 0.405], [0.712, 0.405], [0.714, 0.905], [0.561, 0.905]],
+                    "passage_axis": {"start": [0.639, 0.440], "end": [0.639, 0.855]},
+                    "lines": {
+                        "entry": [[0.570, 0.455], [0.708, 0.455]],
+                        "pass": [[0.570, 0.675], [0.709, 0.675]],
+                        "exit": [[0.568, 0.851], [0.710, 0.851]]
+                    },
+                    "roi_exit_edge": 2
+                },
+                "trajectory": {"max_sample_gap": 0.5},
+                "time_detection": {
+                    "enabled": true,
+                    "rule_mode": "any",
+                    "history_duration": 10.0,
+                    "rules": [
+                        {
+                            "name": "pass_interval",
+                            "enabled": true,
+                            "previous_event": "pass_cross",
+                            "current_event": "pass_cross",
+                            "min_interval": 1.0
+                        },
+                        {
+                            "name": "exit_interval",
+                            "enabled": true,
+                            "previous_event": "exit_cross",
+                            "current_event": "exit_cross",
+                            "min_interval": 1.0
+                        },
+                        {
+                            "name": "passage_overlap",
+                            "enabled": false,
+                            "previous_event": "exit_cross",
+                            "current_event": "pass_cross",
+                            "min_interval": 0.0
+                        }
+                    ]
+                }
             }
         }
     }

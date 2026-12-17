@@ -63,12 +63,12 @@ namespace tailgating
     PassageTimingConfig read_passage_timing_config(const nlohmann::json &config)
     {
         PassageTimingConfig result;
-        result.anchor = read_box_anchor(config, PassageTiming::method_name);
+        result.anchor = read_box_anchor(config);
         const auto &geometry = config.at("geometry");
         const auto &roi = geometry.at("tracking_roi");
         if (!roi.is_array() || roi.size() < 3)
         {
-            throw std::invalid_argument("tailgating.passage_timing.geometry.tracking_roi must have at least three vertices");
+            throw std::invalid_argument("geometry.tracking_roi must have at least three vertices");
         }
         for (const auto &vertex : roi)
         {
@@ -90,7 +90,7 @@ namespace tailgating
         const auto lines = geometry.value("lines", Json::object());
         if (!lines.is_object())
         {
-            throw std::invalid_argument("tailgating.passage_timing.geometry.lines must be an object");
+            throw std::invalid_argument("geometry.lines must be an object");
         }
         for (const auto &[event, name] : {
                  std::pair{PassageEvent::entry_cross, "entry"},

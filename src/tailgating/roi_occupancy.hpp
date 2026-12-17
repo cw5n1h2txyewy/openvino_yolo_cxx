@@ -5,6 +5,7 @@
 #include <iosfwd>
 #include <optional>
 #include <set>
+#include <string>
 #include <string_view>
 #include <vector>
 #include <opencv2/core.hpp>
@@ -44,7 +45,7 @@ namespace tailgating
 
     /**
      * @brief 统计单个通道内的人数，按需绘制结果和记录告警。
-     * @details 人体框的定位点落在通道多边形内或边界上时计入人数。每个输入使用一个实例，
+     * @details 人体框的定位点落在通道多边形内或边界上时计入人数。每个输入的每个区域使用一个实例，
      *          视频帧按播放顺序传入，以维护告警状态和已经记录的 Track ID 组合。
      */
     class RoiOccupancy
@@ -59,9 +60,10 @@ namespace tailgating
          * @param[in,out] log 可选日志流，默认值 `nullptr` 表示只返回检测结果。
          *                    提供日志流时，其生命周期须覆盖本实例。
          * @param[in] anchor 人体框内的计数定位点，默认取中心。
+         * @param[in] region_id 日志和画面中的区域标识，可留空。
          */
         explicit RoiOccupancy(const std::vector<cv::Point2f> &normalized_roi, std::ostream *log = nullptr,
-                              detect_utils::BoxAnchor anchor = {});
+                              detect_utils::BoxAnchor anchor = {}, std::string_view region_id = {});
 
         /**
          * @brief 查询区域人数检测是否启用。
@@ -103,8 +105,9 @@ namespace tailgating
          * @brief 在右上角绘制人数与 Track ID，并按告警状态着色通道轮廓。
          * @param[in,out] image 待绘制的图像，尺寸须与检测时的原图一致。
          * @param[in] result 本实例为该图像返回的占用结果。
+         * @param[in] label_y 右上角标签距画面顶部的像素偏移。
          */
-        void draw_occupancy(cv::Mat &image, const OccupancyResult &result) const;
+        void draw_occupancy(cv::Mat &image, const OccupancyResult &result, int label_y = 0) const;
 
     private:
         /**
@@ -118,6 +121,7 @@ namespace tailgating
         std::vector<cv::Point2f> normalized_roi_;
         detect_utils::BoxAnchor anchor_;
         std::ostream *log_;
+        std::string region_prefix_; ///< 日志与状态标签的区域标识前缀。
         bool previous_alarm_ = false;                          ///< 普通视频上一帧的告警状态。
         std::set<std::vector<std::uint64_t>> reported_groups_; ///< 已记录告警的有序 Track ID 组合。
     };

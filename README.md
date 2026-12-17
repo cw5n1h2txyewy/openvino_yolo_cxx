@@ -55,12 +55,14 @@ Set-Location out/build/x64-release
 
 ### 尾随检测
 
-用 `--tailgating` 启用尾随检测，由模型配置的 `tailgating.method` 选择方法。示例配置选择 `roi_occupancy`。将它改为 `passage_timing` 后，使用下面的 `track_video` 命令。
+用 `--tailgating` 启用模型配置中的安检区域。每个区域通过自己的 `method` 选择检测方法。示例中 `gate_a` 按区域人数检测，`gate_b` 按通行时间差检测。使用 `track_video` 可以在同一个输出视频中查看所有区域的结果。
 
 | 方法 | 运行模式 | 判定依据 |
 | --- | --- | --- |
 | [区域人数检测](#区域人数检测) `roi_occupancy` | `predict_image`、`predict_video`、`track_video` | 同一帧内，通道区域中有两人或以上时告警。 |
 | [通行事件时间差](#通行事件时间差) `passage_timing` | `track_video` | 相邻通行会话的参考事件满足时间差条件时，记录疑似尾随候选。 |
+
+`predict_image` 和 `predict_video` 处理区域人数检测，并在启动时列出需要跟踪模式的区域。只有时间差区域的配置须使用 `track_video`。图片及普通视频的尾随输出后缀为 `--tailgating`，跟踪视频在只有时间差区域时使用 `--passage_timing`，其余尾随配置使用 `--tailgating`。
 
 ```powershell
 .\main.exe --mode predict_image --tailgating --no-gui --model-config ..\..\..\models\metadata.json --input "..\..\..\images\tailgating-detection\record_20261026_134816.mp4_20261215_142559.469.jpg"
@@ -77,7 +79,7 @@ Set-Location out/build/x64-release
 | `version` | 配置结构的版本标记。示例中的 `2` 对应顶层使用 `detect`、`track` 和 `tailgating` 分组的结构。 |
 | `detect` | 模型路径、输入尺寸、类别映射和检测阈值。 |
 | `track` | ByteTrack 的轨迹匹配、确认与失联保留参数。 |
-| `tailgating` | 尾随检测的方法选择和各方法独立的配置。 |
+| `tailgating` | 以安检区域标识为键，每个区域独立选择检测方法并配置参数。 |
 
 读取检测参数时优先使用 `detect` 对象。缺少该对象时，程序从顶层读取旧版检测参数。
 
@@ -117,28 +119,34 @@ Set-Location out/build/x64-release
 
 ### 尾随方法选择
 
-`--tailgating` 需要模型配置中的 `tailgating` 对象。`method` 必填，值为 `roi_occupancy` 或 `passage_timing`。程序只读取并校验同名配置对象，切换时修改 `method` 即可。[示例配置](models/metadata.json)
+`tailgating` 下的每个键都是一个区域标识，例如 `gate_a`。对于每个区域，填写 `method` 和相应的同名配置对象，方法可选 `roi_occupancy` 或 `passage_timing`。新增区域时，在 `tailgating` 下增加一个键即可。`--tailgating` 要求至少一个有效区域。[示例配置](models/metadata.json)
 
-两种方法的几何字段都以原图左上角为原点。`[x, y]` 分别是归一化的横纵坐标，取值为 `[0, 1]`。示例坐标对应测试画面中央的宽通道，换机位或通道时需重新标定。
+每个区域分别统计人数、保存通行会话和去重。两个区域重叠时，同一个 Track ID 可以分别参与两个区域的检测。日志及画面标签使用区域标识，画面上建议使用 `gate_a` 这样的 ASCII 标识。
+
+旧版单区域配置 `tailgating.method` 仍可运行，区域标识为 `default`。迁移时可将原 `tailgating` 对象的内容整体移入 `tailgating.<区域标识>`。
+
+两种方法的几何字段都以原图左上角为原点。`[x, y]` 分别是归一化的横纵坐标，取值为 `[0, 1]`。示例中 `gate_a` 对应测试画面中央宽通道，右侧的 `gate_b` 用于演示第二个区域的配置。实际使用时按机位和通道校准坐标。
 
 ### 区域人数检测
 
 逐帧统计框内定位点落在通道多边形内或边界上的 `person`。达到两人时，通道轮廓和标签显示红色，人数降到一人或无人时恢复。两人是代码中的固定告警阈值。
 
-| `tailgating.roi_occupancy` 下的字段 | 作用 |
+| `tailgating.<区域标识>.roi_occupancy` 下的字段 | 作用 |
 | --- | --- |
 | `anchor` | 人体框内用来判断区域占用的定位点。支持[预设名称或相对坐标](#人体框定位点)，缺省时取中心。 |
 | `roi` | 通道内部的多边形。至少提供三个沿边界依次排列的顶点，多边形须有非零面积。 |
 
-图片模式在终端输出人数和状态。普通视频模式仅在告警开始或解除时输出帧号和人数，帧号从 1 开始。跟踪模式按不同的 Track ID 计数，在画面中显示区域内的 ID，并为每组完整 ID 记录一次告警。例如 `[7, 12]` 重新进入仍是同组，`[7, 12, 18]` 会记录新的告警。输出文件以 `--tailgating.jpg` 或 `--tailgating.mp4` 结尾。
+图片模式在终端输出各区域的人数和状态。普通视频模式仅在区域告警开始或解除时输出区域标识、帧号和人数，帧号从 1 开始。跟踪模式按不同的 Track ID 计数，在画面中显示区域内的 ID，并为同一区域的每组完整 ID 记录一次告警。例如 `[7, 12]` 重新进入同一区域仍是同组，`[7, 12, 18]` 会记录新的告警。
 
 ### 通行事件时间差
 
-使用已确认的人体轨迹，以同一个框内定位点判断进区、过线和出区。程序在成功读取每帧后、推理前采集单调系统时间戳，并用这些时间戳插值计算过线时刻。离线处理视频时，事件时间差反映程序取帧的实际间隔，会随处理速度变化。规则命中后，每对通行会话输出一次 `CANDIDATE`，包含帧号、前后 Track ID、命中规则和时间差。输出视频以 `--passage_timing.mp4` 结尾。
+使用已确认的人体轨迹，以同一个框内定位点判断进区、过线和出区。程序在成功读取每帧后、推理前采集单调系统时间戳，各区域共用此时间戳来插值计算过线时刻。离线处理视频时，事件时间差反映程序取帧的实际间隔，会随处理速度变化。规则命中后，区域内每对通行会话输出一次 `CANDIDATE`，包含区域标识、帧号、前后 Track ID、命中规则和时间差。
+
+视频右上角每帧为时间差检测区域显示 `People in ROI` 和 `Candidates`。人数后附有区内人员的 `Track IDs`，按 ID 升序排列。定位点在 `tracking_roi` 内或边界上的已确认人员计入，同一 Track ID 每帧只计一次。`Candidates` 是本帧新命中的候选数，命中时标签变红。混合配置下，每个区域使用独立的状态行。
 
 #### 通道几何和轨迹
 
-以下字段均位于 `tailgating.passage_timing` 下。视频中会标出 `tracking_roi`、`passage_axis`、已配置的 L1／L2／L3 和 `roi_exit_edge`。通行轴箭头指向出口。参考线的端点须处于观测区内或边界上，且参考线须横跨通行方向。启用规则引用某个过线事件时，须配置对应参考线。
+以下字段均位于 `tailgating.<区域标识>.passage_timing` 下。视频中会标出区域标识、`tracking_roi`、`passage_axis`、已配置的 L1／L2／L3 和 `roi_exit_edge`。通行轴箭头指向出口。参考线的端点须处于观测区内或边界上，且参考线须横跨通行方向。启用规则引用某个过线事件时，须配置对应参考线。
 
 | 字段 | 作用 |
 | --- | --- |
@@ -164,7 +172,7 @@ Set-Location out/build/x64-release
 
 #### 时间差规则
 
-| `tailgating.passage_timing.time_detection` 下的字段 | 作用 |
+| `tailgating.<区域标识>.passage_timing.time_detection` 下的字段 | 作用 |
 | --- | --- |
 | `enabled` | 是否生成时间差候选，默认 `true`。设为 `false` 时仍可在视频中查看通道和参考线。 |
 | `rule_mode` | `any`（默认）表示同一对会话至少命中一条启用规则即可，`all` 表示同一对会话须命中全部启用规则。 |
@@ -180,7 +188,7 @@ Set-Location out/build/x64-release
 
 ### 人体框定位点
 
-分别在 `tailgating.roi_occupancy.anchor` 和 `tailgating.passage_timing.anchor` 中设置定位点。自定义值采用 `[alpha, beta]`，分别表示从框左边和顶部起算的宽度、高度比例，取值为 `[0, 1]`。例如 `[0.5, 0.65]` 表示水平居中、从框顶部向下 65% 的位置。
+在每个区域的方法参数中设置 `anchor`，例如 `tailgating.gate_a.roi_occupancy.anchor` 或 `tailgating.gate_b.passage_timing.anchor`。自定义值采用 `[alpha, beta]`，分别表示从框左边和顶部起算的宽度、高度比例，取值为 `[0, 1]`。例如 `[0.5, 0.65]` 表示水平居中、从框顶部向下 65% 的位置。
 
 | 预设名称 | 框内相对坐标 |
 | --- | --- |
@@ -300,56 +308,61 @@ Set-Location out/build/x64-release
         "min_hits": 3
     },
     "tailgating": {
-        "method": "roi_occupancy",
-        "roi_occupancy": {
-            "anchor": "center",
-            "roi": [
-                [0.413, 0.449],
-                [0.556, 0.449],
-                [0.558, 0.857],
-                [0.406, 0.857]
-            ]
-        },
-        "passage_timing": {
-            "anchor": "center",
-            "geometry": {
-                "tracking_roi": [[0.410, 0.405], [0.557, 0.405], [0.559, 0.905], [0.406, 0.905]],
-                "passage_axis": {"start": [0.484, 0.440], "end": [0.484, 0.855]},
-                "lines": {
-                    "entry": [[0.415, 0.455], [0.553, 0.455]],
-                    "pass": [[0.415, 0.675], [0.554, 0.675]],
-                    "exit": [[0.413, 0.851], [0.555, 0.851]]
-                },
-                "roi_exit_edge": 2
-            },
-            "trajectory": {"max_sample_gap": 0.3},
-            "time_detection": {
-                "enabled": true,
-                "rule_mode": "any",
-                "history_duration": 10.0,
-                "rules": [
-                    {
-                        "name": "pass_interval",
-                        "enabled": true,
-                        "previous_event": "pass_cross",
-                        "current_event": "pass_cross",
-                        "min_interval": 1.0
-                    },
-                    {
-                        "name": "exit_interval",
-                        "enabled": true,
-                        "previous_event": "exit_cross",
-                        "current_event": "exit_cross",
-                        "min_interval": 1.0
-                    },
-                    {
-                        "name": "passage_overlap",
-                        "enabled": false,
-                        "previous_event": "exit_cross",
-                        "current_event": "pass_cross",
-                        "min_interval": 0.0
-                    }
+        "gate_a": {
+            "method": "roi_occupancy",
+            "roi_occupancy": {
+                "anchor": "center",
+                "roi": [
+                    [0.413, 0.449],
+                    [0.556, 0.449],
+                    [0.558, 0.857],
+                    [0.406, 0.857]
                 ]
+            }
+        },
+        "gate_b": {
+            "method": "passage_timing",
+            "passage_timing": {
+                "anchor": "center",
+                "geometry": {
+                    "tracking_roi": [[0.565, 0.405], [0.712, 0.405], [0.714, 0.905], [0.561, 0.905]],
+                    "passage_axis": {"start": [0.639, 0.440], "end": [0.639, 0.855]},
+                    "lines": {
+                        "entry": [[0.570, 0.455], [0.708, 0.455]],
+                        "pass": [[0.570, 0.675], [0.709, 0.675]],
+                        "exit": [[0.568, 0.851], [0.710, 0.851]]
+                    },
+                    "roi_exit_edge": 2
+                },
+                "trajectory": {"max_sample_gap": 0.5},
+                "time_detection": {
+                    "enabled": true,
+                    "rule_mode": "any",
+                    "history_duration": 10.0,
+                    "rules": [
+                        {
+                            "name": "pass_interval",
+                            "enabled": true,
+                            "previous_event": "pass_cross",
+                            "current_event": "pass_cross",
+                            "min_interval": 1.0
+                        },
+                        {
+                            "name": "exit_interval",
+                            "enabled": true,
+                            "previous_event": "exit_cross",
+                            "current_event": "exit_cross",
+                            "min_interval": 1.0
+                        },
+                        {
+                            "name": "passage_overlap",
+                            "enabled": false,
+                            "previous_event": "exit_cross",
+                            "current_event": "pass_cross",
+                            "min_interval": 0.0
+                        }
+                    ]
+                }
             }
         }
     }

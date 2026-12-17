@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <map>
 #include <optional>
@@ -45,7 +46,7 @@ namespace tailgating
         std::vector<PassageTimeRule> rules;
         bool require_all = false;
         double history_duration = 10.0;
-        double max_sample_gap = 0.3;
+        double max_sample_gap = 0.5;
         detect_utils::BoxAnchor anchor; ///< 进区、过线和出区共用的人体框定位点。
     };
 
@@ -70,9 +71,17 @@ namespace tailgating
         std::vector<PassageTimeMatch> matches;
     };
 
+    /// 当前帧的通行时间差检测结果。
+    struct PassageTimingResult
+    {
+        std::size_t people_count = 0; ///< 定位点在观测区内或边界上的已确认人数。
+        std::vector<PassageTimingCandidate> candidates; ///< 本帧首次命中的候选。
+        std::vector<std::uint64_t> track_ids; ///< 按 ID 升序排列的本帧区内人员。
+    };
+
     /**
      * @brief 从已确认的人体轨迹提取通行事件，并按时间差生成疑似尾随候选。
-     * @details 每段视频创建一个实例。检测结果可直接使用，也可传给绘制接口。
+     * @details 每段视频的每个区域创建一个实例。检测结果可直接使用，也可传给绘制接口。
      */
     class PassageTiming
     {
@@ -90,19 +99,22 @@ namespace tailgating
          * @param[in] image_size 原图尺寸，宽和高至少为两个像素。
          * @param[in] track_boxes 当前帧在原图像素坐标中的已确认跟踪框。
          * @param[in] timestamp_seconds 取到当前帧时的单调时间戳，单位为秒，须逐帧严格递增。
-         * @return 本帧首次命中的候选，每对会话最多返回一次。
+         * @return 观测区内的当前人数、人员 Track ID 及本帧首次命中的候选，每对会话最多返回一次。
          * @throws std::invalid_argument 原图尺寸无效或时间戳无效及未递增。
          */
-        std::vector<PassageTimingCandidate> detect_tracked_frame(
+        PassageTimingResult detect_tracked_frame(
             cv::Size image_size, const std::vector<Global::YoloDetectBox> &track_boxes,
             double timestamp_seconds);
 
         /**
-         * @brief 绘制并标注通道轮廓、通行轴、参考线和 ROI 出口边，显示当前帧的候选标记。
+         * @brief 绘制通道几何，并在右上角显示当前帧的人数、Track ID 和候选数。
          * @param[in,out] frame 待叠加的原图。
-         * @param[in] candidates 此帧的时间差候选。
+         * @param[in] result 本实例为该帧返回的检测结果。
+         * @param[in] region_id 几何轮廓和状态标签中的区域标识，可留空。
+         * @param[in] label_y 右上角标签距画面顶部的像素偏移。
          */
-        void draw_occupancy(cv::Mat &frame, const std::vector<PassageTimingCandidate> &candidates) const;
+        void draw_occupancy(cv::Mat &frame, const PassageTimingResult &result,
+                            std::string_view region_id = {}, int label_y = 0) const;
 
     private:
         using EventTimes = std::array<std::optional<double>, static_cast<std::size_t>(PassageEvent::count)>;
@@ -113,6 +125,7 @@ namespace tailgating
         {
             cv::Point2d point;
             double seconds;
+            bool inside_roi; ///< 定位点是否在观测区内或边界上。
             std::uint64_t session_id = 0;
         };
 

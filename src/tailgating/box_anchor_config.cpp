@@ -7,7 +7,7 @@
 
 namespace tailgating
 {
-    detect_utils::BoxAnchor read_box_anchor(const nlohmann::json &config, std::string_view method)
+    detect_utils::BoxAnchor read_box_anchor(const nlohmann::json &config)
     {
         const auto anchor = config.find("anchor");
         if (anchor == config.end())
@@ -15,7 +15,6 @@ namespace tailgating
             return {};
         }
 
-        const std::string field = "tailgating." + std::string(method) + ".anchor";
         if (anchor->is_string())
         {
             using detect_utils::FilterLocation;
@@ -37,18 +36,18 @@ namespace tailgating
                     return detect_utils::anchor_for_location(location);
                 }
             }
-            throw std::invalid_argument(field + " has an unknown preset: " + name);
+            throw std::invalid_argument("anchor has an unknown preset: " + name);
         }
 
         if (!anchor->is_array() || anchor->size() != 2 ||
             !anchor->at(0).is_number() || !anchor->at(1).is_number())
         {
-            throw std::invalid_argument(field + " must be a preset name or [alpha, beta]");
+            throw std::invalid_argument("anchor must be a preset name or [alpha, beta]");
         }
         const detect_utils::BoxAnchor result{anchor->at(0).get<double>(), anchor->at(1).get<double>()};
         if (!result.valid())
         {
-            throw std::invalid_argument(field + " coordinates must be in [0, 1]");
+            throw std::invalid_argument("anchor coordinates must be in [0, 1]");
         }
         return result;
     }
