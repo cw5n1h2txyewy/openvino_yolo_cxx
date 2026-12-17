@@ -226,6 +226,44 @@ Set-Location out/build/x64-release
 
 示例配置启用了前两条规则。时间差规则的完整配置见 [metadata.json](models/metadata.json)。
 
+##### 两人都从指定出口离开后再报告
+
+把该区域的 `time_detection` 替换为下面的对象，并在 `geometry` 中保留 `lines.pass`、`lines.exit`，将 `roi_exit_edge` 指向实际出口边。仓库示例中的出口边索引为 `2`。
+
+```json
+{
+    "enabled": true,
+    "rule_mode": "all",
+    "history_duration": 10.0,
+    "rules": [
+        {
+            "name": "pass_interval",
+            "previous_event": "pass_cross",
+            "current_event": "pass_cross",
+            "min_interval": 1.0
+        },
+        {
+            "name": "exit_interval",
+            "previous_event": "exit_cross",
+            "current_event": "exit_cross",
+            "min_interval": 1.0
+        },
+        {
+            "name": "roi_exit_interval",
+            "previous_event": "roi_exit",
+            "current_event": "roi_exit",
+            "min_interval": 1.0
+        }
+    ]
+}
+```
+
+同一对通行会话在 L2、L3 和 ROI 出口边的三处时间差都严格小于 1 秒，才会报告一次候选。两人都过了 L3，但其中一人折回入口或从侧边离开时，该人缺少 `roi_exit`，这对会话不会报告。
+
+如果还要确认两人都从 L1 进入，在 `geometry.lines.entry` 配置入口线，并添加一条前后参考事件均为 `entry_cross` 的规则。首次有效观测已在 L1 下游的人员会因缺少入口事件而无法命中这条规则。
+
+中途后退后又正向穿出指定出口的人仍可能满足全部规则。若要排除这类轨迹，需要额外检测后退行为。
+
 ### 人体框定位点
 
 在每个区域的方法参数中设置 `anchor`，例如 `tailgating.gate_a.roi_occupancy.anchor` 或 `tailgating.gate_b.passage_timing.anchor`。自定义值采用 `[alpha, beta]`，分别表示从框左边和顶部起算的宽度、高度比例，取值为 `[0, 1]`。例如 `[0.5, 0.65]` 表示水平居中、从框顶部向下 65% 的位置。
