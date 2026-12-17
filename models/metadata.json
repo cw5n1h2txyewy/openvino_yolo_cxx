@@ -112,15 +112,66 @@
             "roi_occupancy": {
                 "anchor": "center",
                 "roi": [
-                    [0.413, 0.449],
-                    [0.556, 0.449],
+                    [0.406, 0.449],
+                    [0.558, 0.449],
                     [0.558, 0.857],
                     [0.406, 0.857]
                 ]
+            },
+            "passage_timing": {
+                "anchor": "center",
+                "geometry": {
+                    "tracking_roi": [[0.410, 0.405], [0.557, 0.405], [0.559, 0.905], [0.406, 0.905]],
+                    "passage_axis": {"start": [0.484, 0.440], "end": [0.484, 0.855]},
+                    "lines": {
+                        "entry": [[0.415, 0.455], [0.553, 0.455]],
+                        "pass": [[0.415, 0.675], [0.554, 0.675]],
+                        "exit": [[0.413, 0.851], [0.555, 0.851]]
+                    },
+                    "roi_exit_edge": 2
+                },
+                "trajectory": {"max_sample_gap": 0.5},
+                "time_detection": {
+                    "enabled": true,
+                    "rule_mode": "any",
+                    "history_duration": 10.0,
+                    "rules": [
+                        {
+                            "name": "pass_interval",
+                            "enabled": true,
+                            "previous_event": "pass_cross",
+                            "current_event": "pass_cross",
+                            "min_interval": 1.0
+                        },
+                        {
+                            "name": "exit_interval",
+                            "enabled": true,
+                            "previous_event": "exit_cross",
+                            "current_event": "exit_cross",
+                            "min_interval": 1.0
+                        },
+                        {
+                            "name": "passage_overlap",
+                            "enabled": false,
+                            "previous_event": "exit_cross",
+                            "current_event": "pass_cross",
+                            "min_interval": 0.0
+                        }
+                    ]
+                }
             }
         },
         "gate_b": {
             "method": "passage_timing",
+            "roi_occupancy": {
+                "anchor": "center",
+                "roi": [
+                    [0.591, 0.449],
+                    [0.712, 0.449],
+                    [0.712, 0.857],
+                    [0.591, 0.857]
+                ]
+            },
             "passage_timing": {
                 "anchor": "center",
                 "geometry": {
