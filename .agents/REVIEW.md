@@ -163,3 +163,9 @@
 - `test-passage-active-alarm.exe` 验证普通帧、首次候选、后续持续状态、第一人离区、短暂丢失、超时解除、历史过期后的持续状态、不同 Track ID、同 ID 重新进入、两人均离区后首次命中、混合结果访问和红色/黄色像素。确认原日志只记录一次新候选。
 - 重编译并运行 `test-private-passage-events.exe`、`test-private-passage-core.exe` 和 `test-alarm-accessors.exe`，原通行规则、跟踪入口、区域人数告警及直接和区域分发绘图均通过。
 - C++17 混合区域 `track_video --tailgating --no-gui` 正常处理 82 帧，Frame 29 人数告警、Frame 64 时间差候选正常，ffprobe 确认输出 82 帧。真实桌面窗口未单独检查。本地夹具与日志位于忽略的 `out/build/x64-release-cxx17`。
+
+## REV-020 · 2026-12-18 · 区域人数检测标签统一
+
+- `RoiOccupancy::draw_occupancy()` 与时间差检测统一标签后缀，使用 `is_new_alarm()` 显示 `Candidates: 1` 或 `Candidates: 0`，使用 `is_alarm_active()` 决定 `ALARM` 与轮廓颜色。替换原 `TAILGATING - ` 前缀。首次和持续告警的画面文字应区别，轮廓颜色保持一致。
+- MSVC x64 Release 的 C++17、C++20 增量构建通过，C++20 首次链接 LNK1104 后重试成功。`test-roi-candidates-label.exe` 对比预期标签和边框像素，验证图片、普通视频、跟踪视频的新告警、持续告警、解除、同组重入及标签偏移。
+- C++17 的 `predict_image`、`predict_video`、`track_video` 均使用 `--tailgating --no-gui` 完成实际媒体处理，两段视频输出均通过 ffprobe 验证为 82 帧，原人数告警及时间差候选日志正常。桌面窗口交互未验证。夹具与日志位于忽略的 `out/build/x64-release-cxx17`。

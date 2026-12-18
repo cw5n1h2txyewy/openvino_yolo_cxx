@@ -201,11 +201,15 @@ namespace tailgating
                 image, this->region_prefix_, cv::boundingRect(polygon).tl() + cv::Point(0, -8), color, 1.0, 1, 4);
         }
         std::string label = this->region_prefix_;
-        label += alarm ? "TAILGATING - " : "";
         label += "Roi occupancy | People in ROI: " + std::to_string(result.people_count);
         if (!result.track_ids.empty())
         {
             label += " | Track IDs: [" + format_track_ids(result.track_ids) + "]";
+        }
+        label += " | Candidates: " + std::to_string(result.is_new_alarm() ? 1 : 0);
+        if (alarm)
+        {
+            label += " | ALARM";
         }
         detect_utils::draw_top_right_label(image, label, color, label_y, 0.8, 2, 5);
     }

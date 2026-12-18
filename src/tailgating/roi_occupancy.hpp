@@ -152,7 +152,7 @@ namespace tailgating
             const double timestamp_seconds = 0.0);
 
         /**
-         * @brief 在右上角绘制人数与 Track ID，并按告警状态着色通道轮廓。
+         * @brief 在右上角绘制人数、Track ID、新告警数量和持续告警状态，并按告警状态着色通道轮廓。
          * @param[in,out] image 待绘制的图像，尺寸须与检测时的原图一致。
          * @param[in] result 本实例为该图像返回的占用结果。
          * @param[in] label_y 右上角标签距画面顶部的像素偏移。

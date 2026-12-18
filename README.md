@@ -154,7 +154,7 @@ tailgating::RoiOccupancy occupancy(roi_config, nullptr, "gate_a");
 | `detect_image(image_size, boxes)` | 检测单张图片，按人体框计数，每张图片独立判断新告警。 |
 | `detect_video_frame(image_size, boxes, frame_number)` | 处理普通视频的一帧，人数首次从少于 2 人变为至少 2 人时产生新告警。 |
 | `detect_tracked_frame(image_size, track_boxes, frame_number, timestamp_seconds = 0.0)` | 处理跟踪视频的一帧，按不同 Track ID 计数，同一完整 ID 组合只产生一次新告警。 |
-| `draw_occupancy(image, result, label_y = 0)` | 根据检测结果将通道轮廓、人数及 Track ID 绘制到图像上，调用是可选的。 |
+| `draw_occupancy(image, result, label_y = 0)` | 根据检测结果绘制通道轮廓、人数、Track ID、新告警数量和持续告警状态，调用是可选的。 |
 
 三个检测方法均返回 `std::optional<tailgating::OccupancyResult>`。区域为空、检测器未启用时返回 `std::nullopt`，启用后即使人数为 0 也会返回有效结果。
 
@@ -377,6 +377,8 @@ if (draw)
 图片模式在终端输出各区域的人数和状态。普通视频模式仅在区域告警开始或解除时输出区域标识、帧号和人数，帧号从 1 开始。跟踪模式按不同的 Track ID 计数，在画面中显示区域内的 ID，并为同一区域的每组完整 ID 记录一次告警。例如 `[7, 12]` 重新进入同一区域仍是同组，`[7, 12, 18]` 会记录新的告警。
 
 对接业务告警时，使用 `OccupancyResult::is_new_alarm()` 判断本次检测是否产生新告警。图片模式每张独立图片达到人数阈值时返回 `true`，普通视频仅在由正常切换到告警时返回 `true`，跟踪视频仅在本区域首次出现满足告警条件的完整 Track ID 组合时返回 `true`。`is_alarm_active()` 始终反映当前帧的人数状态，可用于持续显示告警颜色。两个方法均可独立于日志输出使用。
+
+右上角标签包含 `People in ROI`、跟踪模式下的 `Track IDs` 和 `Candidates`。`Candidates` 通过 `is_new_alarm()` 判断，产生新告警时显示 `1`，否则显示 `0`；只要 `is_alarm_active()` 为 `true`，标签就显示 `ALARM`，区域轮廓和标签保持红色。因此首次告警会显示 `Candidates: 1 | ALARM`，同组人员持续占用通道时显示 `Candidates: 0 | ALARM`。
 
 ### 通行事件时间差
 
