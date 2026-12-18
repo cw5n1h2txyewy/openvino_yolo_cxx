@@ -78,6 +78,15 @@ namespace tailgating
         std::size_t people_count = 0; ///< 定位点在观测区内或边界上的已确认人数。
         std::vector<PassageTimingCandidate> candidates; ///< 本帧首次命中的候选。
         std::vector<std::uint64_t> track_ids; ///< 按 ID 升序排列的本帧区内人员。
+        std::vector<std::uint64_t> active_alarm_track_ids; ///< 仍处于通道告警状态的人员 ID，包含短暂丢失的轨迹，按 ID 升序排列。
+
+        /**
+         * @brief 查询当前是否存在持续告警或本帧新告警。
+         * @retval true 本帧产生新候选，或已有候选涉及的人员仍在观测区内或短暂丢失。
+         * @retval false 本帧没有新候选，且此前告警涉及的人员均已离区或观测超时。
+         * @note 对外上报一次性的新告警应使用 is_new_alarm()。
+         */
+        bool is_alarm_active() const { return this->is_new_alarm() || !this->active_alarm_track_ids.empty(); }
 
         /**
          * @brief 查询本帧是否产生新的、经过会话去重的候选告警。
@@ -120,7 +129,7 @@ namespace tailgating
          * @param[in] track_boxes 当前帧已确认的跟踪框，使用原图像素坐标。
          * @param[in] frame_number 当前帧在输入视频中的序号，从 1 开始。
          * @param[in] timestamp_seconds 取帧时的单调时间戳，单位为秒，须逐帧严格递增。
-         * @return 当前帧的检测结果，每对会话最多返回一次新候选；禁用时返回 `std::nullopt`。
+         * @return 当前帧的检测结果，包含持续告警状态，每对会话最多返回一次新候选；禁用时返回 `std::nullopt`。
          * @throws std::invalid_argument 原图尺寸或时间戳无效。
          */
         std::optional<PassageTimingResult> detect_tracked_frame(
@@ -130,7 +139,7 @@ namespace tailgating
             const double timestamp_seconds);
 
         /**
-         * @brief 绘制通道几何，并在右上角显示当前帧的人数、Track ID 和候选数。
+         * @brief 绘制通道几何，并在右上角显示当前帧的人数、Track ID、新候选数和持续告警状态。
          * @param[in,out] image 待叠加的原图。
          * @param[in] result 本实例为该帧返回的检测结果。
          * @param[in] label_y 右上角标签距画面顶部的像素偏移。
@@ -147,7 +156,7 @@ namespace tailgating
          * @param[in] image_size 原图尺寸，宽和高至少为两个像素。
          * @param[in] track_boxes 当前帧在原图像素坐标中的已确认跟踪框。
          * @param[in] timestamp_seconds 取到当前帧时的单调时间戳，单位为秒，须逐帧严格递增。
-         * @return 观测区内的当前人数、人员 Track ID 及本帧首次命中的候选。
+         * @return 观测区内的当前人数、人员 Track ID、本帧首次命中的候选及持续告警人员 ID。
          * @throws std::invalid_argument 原图尺寸无效或时间戳无效及未递增。
          */
         PassageTimingResult process_tracked_frame(
@@ -165,6 +174,7 @@ namespace tailgating
             double seconds;
             bool inside_roi; ///< 定位点是否在观测区内或边界上。
             std::uint64_t session_id = 0;
+            bool alarm_active = false; ///< 本次在区内的轨迹已命中过候选，离区或观测超时后解除。
         };
 
         /// 可供后续帧匹配的单次通行事件。

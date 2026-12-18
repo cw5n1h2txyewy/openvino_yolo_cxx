@@ -1,10 +1,12 @@
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <iostream>
 #include <string>
 #include <string_view>
 #include <stdexcept>
 #include <filesystem>
+#include <vector>
 #include <opencv2/opencv.hpp>
 #include "yolo/openvino_yolo11_det_inference.hpp"
 #include "ByteTrack/BYTETracker.h"
@@ -27,6 +29,7 @@ struct DetectResult
 int predict_image(
     const Global::GereralConfig &config,
     const std::string &image_path,
+    const std::string &output_stem,
     bool filter_boxes_by_polygon,
     bool show_windows)
 {
@@ -34,7 +37,7 @@ int predict_image(
     tailgating::RegionDetectors tailgating_regions(config.tailgating_regions, &std::cout);
 
     const auto suffix = tailgating_regions.output_suffix();
-    std::string output_path = fs::path(image_path).stem().string() +
+    std::string output_path = output_stem +
                               std::string(suffix.empty() ? "--predict" : suffix) + ".jpg";
     std::cout << "save predict image to " << output_path << std::endl;
 
@@ -111,13 +114,15 @@ int predict_image(
     return 0;
 }
 
-int predict_video(const Global::GereralConfig &config, const std::string &video_path, bool show_windows)
+int predict_video(
+    const Global::GereralConfig &config, const std::string &video_path,
+    const std::string &output_stem, bool show_windows)
 {
     // 检测尾随
     tailgating::RegionDetectors tailgating_regions(config.tailgating_regions, &std::cout);
 
     const auto suffix = tailgating_regions.output_suffix();
-    std::string output_path = fs::path(video_path).stem().string() +
+    std::string output_path = output_stem +
                               std::string(suffix.empty() ? "--predict" : suffix) + ".mp4";
     std::cout << "save predict video to " << output_path << std::endl;
 
@@ -213,6 +218,7 @@ int predict_video(const Global::GereralConfig &config, const std::string &video_
 int track_video(
     const Global::GereralConfig &config,
     const std::string &video_path,
+    const std::string &output_stem,
     bool enable_multi_class_tracking,
     bool enable_line_detection,
     bool show_windows)
@@ -220,7 +226,7 @@ int track_video(
     // 检测尾随
     tailgating::RegionDetectors tailgating_regions(config.tailgating_regions, &std::cout);
 
-    std::string output_path = fs::path(video_path).stem().string() + "--track" +
+    std::string output_path = output_stem + "--track" +
                               (enable_multi_class_tracking ? "--in_multi_class" : "--in_single_class") +
                               std::string(tailgating_regions.output_suffix()) + ".mp4";
     std::cout << "save track video to " << output_path << std::endl;
@@ -625,7 +631,8 @@ namespace
         std::cout << "Usage: " << program << " --mode <mode> [options]\n"
                   << "Modes: predict_image, predict_video, track_video, filter_boxes, cv_math\n"
                   << "  --model-config <path>  Model configuration JSON, required except for cv_math\n"
-                  << "  --input <path>         Image or video, required except for cv_math\n"
+                  << "  --input <path>         Image/video file or directory (non-recursive), required except for cv_math\n"
+                  << "                         filter_boxes requires a single image file\n"
                   << "  --multi-class-tracking  Use one tracker per class (track_video only)\n"
                   << "  --line-detection      Enable line-crossing counts (track_video only)\n"
                   << "  --tailgating          Enable configured security regions (passage_timing regions require track_video)\n"
@@ -696,6 +703,41 @@ namespace
         return options;
     }
 
+    /**
+     * @brief 收集目录当前层与运行模式匹配的媒体文件，按路径排序。
+     * @param[in] directory 输入目录。
+     * @param[in] image_mode true 为图片检测，false 为普通视频检测或跟踪。
+     * @return 匹配的普通文件路径，扩展名匹配时忽略大小写。
+     */
+    std::vector<fs::path> collect_media_files(const fs::path &directory, bool image_mode)
+    {
+        static const std::vector<std::string_view> image_extensions = {
+            ".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff", ".webp",
+            ".jp2", ".pbm", ".pgm", ".ppm", ".pnm"};
+        static const std::vector<std::string_view> video_extensions = {
+            ".mp4", ".avi", ".mov", ".mkv", ".m4v", ".mpg", ".mpeg", ".wmv",
+            ".ts", ".mts", ".m2ts", ".flv", ".webm", ".asf", ".3gp"};
+        const auto &extensions = image_mode ? image_extensions : video_extensions;
+
+        std::vector<fs::path> files;
+        for (const auto &entry : fs::directory_iterator(directory))
+        {
+            if (!entry.is_regular_file())
+            {
+                continue;
+            }
+            auto extension = entry.path().extension().string();
+            std::transform(extension.begin(), extension.end(), extension.begin(),
+                           [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+            if (std::find(extensions.begin(), extensions.end(), extension) != extensions.end())
+            {
+                files.push_back(entry.path());
+            }
+        }
+        std::sort(files.begin(), files.end());
+        return files;
+    }
+
     int run_mode(const CliOptions &options)
     {
         const auto &mode = options.mode;
@@ -740,9 +782,15 @@ namespace
         {
             throw std::invalid_argument("Model configuration file not found: " + options.model_config_path);
         }
-        if (!fs::is_regular_file(options.input_path))
+        const fs::path input_path(options.input_path);
+        const bool is_directory = fs::is_directory(input_path);
+        if (is_directory && filter_boxes)
         {
-            throw std::invalid_argument("Input file not found: " + options.input_path);
+            throw std::invalid_argument("filter_boxes requires a single image file");
+        }
+        if (!is_directory && !fs::is_regular_file(input_path))
+        {
+            throw std::invalid_argument("Input file or directory not found: " + options.input_path);
         }
 
         auto config = Global::read_config(options.model_config_path);
@@ -779,21 +827,69 @@ namespace
                 region = regions.erase(region);
             }
         }
-        if (image_mode)
+        if (filter_boxes)
         {
-            if (filter_boxes)
+            detect_utils::test_filter_boxes_by_polygon(options.show_windows);
+            detect_utils::test_calc_polygons_iou(options.show_windows);
+        }
+
+        const auto process_file = [&](const fs::path &file, const std::string &output_stem) {
+            if (image_mode)
             {
-                detect_utils::test_filter_boxes_by_polygon(options.show_windows);
-                detect_utils::test_calc_polygons_iou(options.show_windows);
+                return predict_image(config, file.string(), output_stem, filter_boxes, options.show_windows);
             }
-            return predict_image(config, options.input_path, filter_boxes, options.show_windows);
-        }
-        if (mode == "predict_video")
+            if (mode == "predict_video")
+            {
+                return predict_video(config, file.string(), output_stem, options.show_windows);
+            }
+            return track_video(config, file.string(), output_stem, options.multi_class_tracking,
+                               options.line_detection, options.show_windows);
+        };
+
+        if (!is_directory)
         {
-            return predict_video(config, options.input_path, options.show_windows);
+            return process_file(input_path, input_path.stem().string());
         }
-        return track_video(config, options.input_path, options.multi_class_tracking,
-                           options.line_detection, options.show_windows);
+
+        // 在开始处理前收集文件，避免当前运行生成的输出被加入待处理列表。
+        const auto files = collect_media_files(input_path, image_mode);
+        if (files.empty())
+        {
+            throw std::invalid_argument("No supported " + std::string(image_mode ? "image" : "video") +
+                                        " files in directory: " + options.input_path);
+        }
+
+        // 输入目录与工作目录相同时，把结果放入子目录，避免覆盖待处理的原始媒体。
+        fs::path output_directory;
+        if (fs::equivalent(input_path, fs::current_path()))
+        {
+            output_directory = "batch-output";
+            fs::create_directories(output_directory);
+        }
+
+        std::size_t failed = 0;
+        for (std::size_t i = 0; i < files.size(); ++i)
+        {
+            const auto &file = files[i];
+            std::cout << '[' << i + 1 << '/' << files.size() << "] Processing: " << file.string() << '\n';
+            try
+            {
+                // 保留原扩展名，避免不同格式的同名媒体覆盖彼此的输出。
+                if (process_file(file, (output_directory / file.filename()).string()) != 0)
+                {
+                    ++failed;
+                    std::cerr << "Failed to process: " << file.string() << '\n';
+                }
+            }
+            catch (const std::exception &error)
+            {
+                ++failed;
+                std::cerr << "Failed to process " << file.string() << ": " << error.what() << '\n';
+            }
+        }
+        std::cout << "Directory processing complete. Succeeded: " << files.size() - failed
+                  << ", Failed: " << failed << '\n';
+        return failed == 0 ? 0 : 1;
     }
 }
 

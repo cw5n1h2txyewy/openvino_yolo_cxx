@@ -48,7 +48,7 @@ Set-Location out/build/x64-release
 .\main.exe --mode cv_math --no-gui
 ```
 
-`--mode` 选择运行模式。`--model-config` 指定 JSON 配置，`--input` 指定图片或视频。`cv_math` 只需指定模式。用引号包住含空格的路径。
+`--mode` 选择运行模式。`--model-config` 指定 JSON 配置，`--input` 指定图片、视频或媒体文件夹（`filter_boxes` 只接受单张图片）。`cv_math` 只需指定模式。用引号包住含空格的路径。
 
 所有模式都可用 `--no-gui` 跳过窗口和按键等待，图片、视频和终端输出仍会生成。默认开启窗口，图片和几何演示需在窗口中按键继续，视频可按 Esc 提前结束。
 
@@ -59,6 +59,25 @@ Set-Location out/build/x64-release
 | `track_video` | 默认共用一个跟踪器，输出后缀为 `--track--in_single_class.mp4`。加 `--multi-class-tracking` 后按类别分别跟踪，输出后缀为 `--track--in_multi_class.mp4`。加 `--line-detection` 开启过线计数，检测线坐标在 [main.cpp](main.cpp) 中。 |
 | `filter_boxes` | 生成多边形筛选和重叠演示图，再将多边形筛选应用到输入图片，输出 `<输入文件名>--predict.jpg`。 |
 | `cv_math` | 运行几何示例，打印计算结果并生成 `test_*.jpg`。 |
+
+### 文件夹批量处理
+
+`predict_image`、`predict_video` 和 `track_video` 的 `--input` 可以直接传入目录。程序只遍历目录当前层的普通文件，按路径排序后逐个处理，不递归进入子目录。所有文件共用本次命令的模型配置和选项，各视频分别初始化跟踪及尾随检测状态。
+
+```powershell
+.\main.exe --mode predict_image --model-config ..\..\..\models\metadata.json --input ..\..\..\images --no-gui
+.\main.exe --mode predict_video --model-config ..\..\..\models\metadata.json --input ..\..\..\videos --no-gui
+.\main.exe --mode track_video --model-config ..\..\..\models\metadata.json --input ..\..\..\videos --multi-class-tracking --no-gui
+```
+
+目录筛选时忽略扩展名大小写，图片与视频分别使用以下扩展名。实际解码还需要 OpenCV 支持相应格式和编码。
+
+- 图片 `jpg`、`jpeg`、`png`、`bmp`、`tif`、`tiff`、`webp`、`jp2`、`pbm`、`pgm`、`ppm`、`pnm`。
+- 视频 `mp4`、`avi`、`mov`、`mkv`、`m4v`、`mpg`、`mpeg`、`wmv`、`ts`、`mts`、`m2ts`、`flv`、`webm`、`asf`、`3gp`。
+
+批量输出在现有后缀前保留原文件的扩展名，例如 `bus.jpg--predict.jpg` 和 `clip.mp4--track--in_single_class.mp4`，避免同名异格式文件的结果互相覆盖。结果默认写入当前工作目录；输入目录就是当前工作目录时，写入其 `batch-output` 子目录。单文件命令继续使用上表的输出名称。
+
+程序显示每个文件的处理进度。某个文件处理失败时继续处理其余文件，最后汇总成功数和失败数。存在失败文件或没有匹配媒体时返回非零退出码。建议批量处理时使用 `--no-gui`，以免每张图片等待按键。开启窗口时，视频中按 Esc 可提前结束当前视频并继续处理下一个文件。
 
 ### 尾随检测
 
@@ -175,9 +194,11 @@ detect_and_draw(passage_timing, 32);
 
 使用已确认的人体轨迹，以同一个框内定位点判断进区、过线和出区。程序在成功读取每帧后、推理前采集单调系统时间戳，各区域共用此时间戳来插值计算过线时刻。离线处理视频时，事件时间差反映程序取帧的实际间隔，会随处理速度变化。规则命中后，区域内每对通行会话输出一次 `CANDIDATE`，包含区域标识、帧号、前后 Track ID、命中规则和时间差。
 
-视频右上角每帧为时间差检测区域显示 `People in ROI` 和 `Candidates`。人数后附有区内人员的 `Track IDs`，按 ID 升序排列。定位点在 `tracking_roi` 内或边界上的已确认人员计入，同一 Track ID 每帧只计一次。`Candidates` 是本帧新命中的候选数，命中时标签变红。混合配置下，每个区域使用独立的状态行。
+视频右上角每帧为时间差检测区域显示 `People in ROI` 和 `Candidates`。人数后附有区内人员的 `Track IDs`，按 ID 升序排列。定位点在 `tracking_roi` 内或边界上的已确认人员计入，同一 Track ID 每帧只计一次。`Candidates` 是本帧新命中的候选数。告警持续期间，区域轮廓和标签显示红色，并附有 `ALARM`。混合配置下，每个区域使用独立的状态行。
 
-`PassageTimingResult::is_new_alarm()` 在本帧至少产生一个新候选时返回 `true`，告警详情可从 `candidates` 读取。两种检测方法的结果均可通过 `is_new_alarm()` 判断是否需要上报本帧的新告警。
+`PassageTimingResult::is_new_alarm()` 在本帧至少产生一个新候选时返回 `true`，告警详情可从 `candidates` 读取。`is_alarm_active()` 在本帧有新候选，或此前候选涉及的人员至少还有一人在观测区内时返回 `true`。短暂丢失的涉事轨迹在 `trajectory.max_sample_gap` 内继续保持告警，明确离区或观测超时后解除该人员的告警状态。`active_alarm_track_ids` 保存仍在持续告警的人员 ID，按 ID 升序排列，可能包含当前帧暂时丢失的人员。
+
+例如，两人在 L2 命中时间差规则后，第一人离区、第二人仍在区内时继续显示红色。两人均离区后恢复正常。如果规则在两人均离区时首次命中（例如配置 `roi_exit`），命中帧仍显示红色，下一帧无其他活跃告警时恢复。持续状态与历史事件匹配窗口 `history_duration` 分别维护，一个告警会话对仍只产生一次新告警。两种检测方法均可使用 `is_new_alarm()` 上报事件、使用 `is_alarm_active()` 显示当前告警状态。
 
 #### 通道几何和轨迹
 

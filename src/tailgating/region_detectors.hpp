@@ -41,7 +41,7 @@ namespace tailgating
          * @param[in] track_boxes 当前帧的已确认跟踪框。
          * @param[in] frame_number 输入帧号，从 1 开始。
          * @param[in] timestamp_seconds 取帧时的单调时间戳，单位为秒，须严格递增。
-         * @return 各区域的人数检测结果或包含人数与候选的通行时间差结果。
+         * @return 各区域的人数检测结果或包含人数、新候选及持续告警状态的通行时间差结果。
          */
         RegionResults detect_tracked_frame(
             const cv::Size image_size,

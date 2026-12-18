@@ -3,7 +3,7 @@
  * @brief 根据人体轨迹的通行事件时间差生成疑似尾随候选。
  * @details 每帧用同一 Track ID 的相邻观测提取进区、过线和出区事件。
  *          事件按单次通行会话保存，再用配置中的规则比较相邻会话。
- *          时间以调用方传入的取帧时刻为基准，绘制直接使用已生成的候选。
+ *          时间以调用方传入的取帧时刻为基准，持续告警随涉事轨迹的离区或观测超时解除。
  */
 #include "tailgating/passage_timing.hpp"
 #include "tailgating/track_id_format.hpp"
@@ -342,6 +342,8 @@ namespace tailgating
             }
 
             current.session_id = previous.session_id;
+            // 已命中候选的人员继续留在区内时保持告警，离开后解除。
+            current.alarm_active = previous.alarm_active && current.inside_roi;
             const auto events = observe_events(previous, current, pixel_scale);
             if (std::any_of(events.begin(), events.end(), [](const auto &time) { return time.has_value(); }))
             {
@@ -377,6 +379,28 @@ namespace tailgating
         if (events_changed)
         {
             result.candidates = match_candidates(timestamp_seconds);
+            const auto activate_alarm = [&](const std::uint64_t track_id, const std::uint64_t session_id) {
+                const auto sample = this->observations_.find(track_id);
+                // 历史会话也可匹配候选，但只有仍与该会话关联的区内轨迹才能保持告警。
+                if (sample != this->observations_.end() && sample->second.inside_roi &&
+                    sample->second.session_id == session_id)
+                {
+                    sample->second.alarm_active = true;
+                }
+            };
+            for (const auto &candidate : result.candidates)
+            {
+                activate_alarm(candidate.previous_track_id, candidate.previous_session_id);
+                activate_alarm(candidate.current_track_id, candidate.current_session_id);
+            }
+        }
+        // 短暂丢失的轨迹仍在观测窗口内；超时后会随 observations_ 一起清理。
+        for (const auto &[track_id, observation] : this->observations_)
+        {
+            if (observation.alarm_active)
+            {
+                result.active_alarm_track_ids.push_back(track_id);
+            }
         }
         return result;
     }
@@ -395,7 +419,8 @@ namespace tailgating
         {
             roi.push_back(pixel(point));
         }
-        const cv::Scalar color = result.is_new_alarm() ? cv::Scalar(0, 0, 255) : cv::Scalar(0, 200, 255);
+        const bool alarm = result.is_alarm_active();
+        const cv::Scalar color = alarm ? cv::Scalar(0, 0, 255) : cv::Scalar(0, 200, 255);
         detect_utils::draw_closed_polygon(image, roi, color, 2);
         const auto &prefix = this->region_prefix_;
         const double geometry_label_scale = std::clamp(image.cols / 1600.0, 0.48, 0.85);
@@ -439,6 +464,10 @@ namespace tailgating
             label += " | Track IDs: [" + format_track_ids(result.track_ids) + "]";
         }
         label += " | Candidates: " + std::to_string(result.candidates.size());
+        if (alarm)
+        {
+            label += " | ALARM";
+        }
         detect_utils::draw_top_right_label(image, label, color, label_y, 0.8, 2, 5);
     }
 }

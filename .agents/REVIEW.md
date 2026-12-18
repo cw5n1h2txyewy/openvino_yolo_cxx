@@ -149,3 +149,17 @@
 - MSVC x64 Release 的 C++17 和 C++20 全量构建通过。`test-const-fix.exe` 验证省略时间戳无法调用、空 ROI 旧构造无歧义，以及 Track ID 容器保持移动语义。原告警与通行事件夹具和混合跟踪命令通过。
 
 本地夹具与日志位于忽略的 `out/build/x64-release-cxx17`。
+
+## REV-018 · 2026-12-18 · 图片和视频目录输入回归
+
+- MSVC x64 Release 的 C++17 和 C++20 增量构建通过，保留既有数值转换警告。
+- 在 C++17 构建中，`predict_image --tailgating`、`predict_video --tailgating`、`track_video --tailgating --multi-class-tracking` 的目录输入均成功处理两个文件，跳过异类扩展名、文本和子目录；大写扩展名和同名异格式图片通过。ffprobe 验证四段视频输出均有 82 帧，两个跟踪视频均独立产生 Frame 29 人数告警及 Frame 64 时间差候选。
+- 损坏图片后仍正常处理合法图片，汇总一成功一失败且退出码为 1；空目录与 `filter_boxes` 目录输入均退出 1，单张图片保持原命名。工作目录作为输入时，两个结果在 `batch-output`，原始文件哈希保持一致。
+- 验证均使用 `--no-gui`，未实际验证桌面窗口按键交互。测试夹具和日志位于忽略的 `out/build/x64-release-cxx17/test-directory-input-20261218` 和 `test-directory-current-20261218`。
+
+## REV-019 · 2026-12-18 · 通行时间差持续告警回归
+
+- MSVC x64 Release 的 C++17、C++20 全量构建及链接通过，保留已有数值转换警告。
+- `test-passage-active-alarm.exe` 验证普通帧、首次候选、后续持续状态、第一人离区、短暂丢失、超时解除、历史过期后的持续状态、不同 Track ID、同 ID 重新进入、两人均离区后首次命中、混合结果访问和红色/黄色像素。确认原日志只记录一次新候选。
+- 重编译并运行 `test-private-passage-events.exe`、`test-private-passage-core.exe` 和 `test-alarm-accessors.exe`，原通行规则、跟踪入口、区域人数告警及直接和区域分发绘图均通过。
+- C++17 混合区域 `track_video --tailgating --no-gui` 正常处理 82 帧，Frame 29 人数告警、Frame 64 时间差候选正常，ffprobe 确认输出 82 帧。真实桌面窗口未单独检查。本地夹具与日志位于忽略的 `out/build/x64-release-cxx17`。
