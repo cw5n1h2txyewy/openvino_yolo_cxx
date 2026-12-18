@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <iosfwd>
 #include <map>
 #include <optional>
 #include <set>
@@ -93,16 +94,39 @@ namespace tailgating
     class PassageTiming
     {
     public:
-        static constexpr std::string_view method_name = "passage_timing";
+        static constexpr std::string_view method_name = "passage_timing"; ///< JSON 配置中的方法名。
+        using Result = PassageTimingResult; ///< 当前帧的检测结果类型。
 
         /**
          * @brief 创建单通道检测器。
          * @param[in] config 已校验的通道几何和时间差规则。
+         * @param[in,out] log 可选日志流，其生命周期须覆盖本实例。
+         * @param[in] region_id 日志和画面中的区域标识，可留空。
          */
-        explicit PassageTiming(PassageTimingConfig config);
+        explicit PassageTiming(PassageTimingConfig config, std::ostream *log = nullptr, std::string_view region_id = {});
 
         /**
-         * @brief 处理当前帧并更新通行会话。
+         * @brief 查询通行时间差检测是否启用。
+         * @return 配置了观测区域时返回 true，区域为空时返回 false。
+         */
+        bool enabled() const;
+
+        /**
+         * @brief 处理跟踪视频的一帧并记录新候选。
+         * @param[in] image_size 原图尺寸，宽和高至少为两个像素。
+         * @param[in] track_boxes 当前帧已确认的跟踪框，使用原图像素坐标。
+         * @param[in] frame_number 当前帧在输入视频中的序号，从 1 开始。
+         * @param[in] timestamp_seconds 取帧时的单调时间戳，单位为秒，须逐帧严格递增。
+         * @return 当前帧的检测结果，禁用时返回 `std::nullopt`。
+         * @throws std::invalid_argument 原图尺寸或时间戳无效。
+         */
+        std::optional<PassageTimingResult> detect_tracked_frame(
+            cv::Size image_size, const std::vector<Global::YoloDetectBox> &track_boxes,
+            int frame_number, double timestamp_seconds);
+
+        /**
+         * @brief 处理当前帧并更新通行会话，兼容仅提供时间戳的调用。
+         * @details 在已启用的检测器上使用此入口可直接获取检测结果。带帧号的重载同时支持记录候选日志。
          * @param[in] image_size 原图尺寸，宽和高至少为两个像素。
          * @param[in] track_boxes 当前帧在原图像素坐标中的已确认跟踪框。
          * @param[in] timestamp_seconds 取到当前帧时的单调时间戳，单位为秒，须逐帧严格递增。
@@ -115,13 +139,11 @@ namespace tailgating
 
         /**
          * @brief 绘制通道几何，并在右上角显示当前帧的人数、Track ID 和候选数。
-         * @param[in,out] frame 待叠加的原图。
+         * @param[in,out] image 待叠加的原图。
          * @param[in] result 本实例为该帧返回的检测结果。
-         * @param[in] region_id 几何轮廓和状态标签中的区域标识，可留空。
          * @param[in] label_y 右上角标签距画面顶部的像素偏移。
          */
-        void draw_occupancy(cv::Mat &frame, const PassageTimingResult &result,
-                            std::string_view region_id = {}, int label_y = 0) const;
+        void draw_occupancy(cv::Mat &image, const PassageTimingResult &result, int label_y = 0) const;
 
     private:
         using EventTimes = std::array<std::optional<double>, static_cast<std::size_t>(PassageEvent::count)>;
@@ -163,6 +185,8 @@ namespace tailgating
 
         /// 当前通道的几何、时间差规则和观测窗口配置。
         PassageTimingConfig config_;
+        std::ostream *log_; ///< 可选的候选告警日志流。
+        std::string region_prefix_; ///< 日志与状态标签的区域标识前缀。
 
         /// 按 Track ID 保存最近一次观测，用于和下一次观测判断过线。超过最大观测间隔后清理。
         std::map<std::uint64_t, Observation> observations_;

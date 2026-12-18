@@ -74,6 +74,15 @@ namespace tailgating
     {
     public:
         static constexpr std::string_view method_name = "roi_occupancy"; ///< JSON 配置中的方法名。
+        using Result = OccupancyResult; ///< 当前帧的检测结果类型。
+
+        /**
+         * @brief 根据通道配置创建区域人数检测器。
+         * @param[in] config 已校验的区域与定位点配置。
+         * @param[in,out] log 可选日志流，其生命周期须覆盖本实例。
+         * @param[in] region_id 日志和画面中的区域标识，可留空。
+         */
+        explicit RoiOccupancy(RoiOccupancyConfig config, std::ostream *log, std::string_view region_id);
 
         /**
          * @brief 创建区域人数检测器并保存通道区域。
@@ -120,11 +129,13 @@ namespace tailgating
          * @param[in] image_size 原始视频帧尺寸，宽和高均为正数。
          * @param[in] track_boxes 当前帧中已确认的跟踪框，使用原图像素坐标。ID 为 0 的框不参与计数。
          * @param[in] frame_number 当前帧在输入视频中的序号，从 1 开始。
+         * @param[in] timestamp_seconds 取帧时的单调时间戳，单位为秒。人数检测按帧计算，此参数用于统一跟踪入口。
          * @return 当前帧人数、排序去重后的 Track ID 及首次告警标志（通过 is_new_alarm() 查询）。
          *         禁用时返回 `std::nullopt`。
          */
         std::optional<OccupancyResult> detect_tracked_frame(
-            cv::Size image_size, const std::vector<Global::YoloDetectBox> &track_boxes, const int frame_number);
+            cv::Size image_size, const std::vector<Global::YoloDetectBox> &track_boxes, int frame_number,
+            double timestamp_seconds = 0.0);
 
         /**
          * @brief 在右上角绘制人数与 Track ID，并按告警状态着色通道轮廓。
@@ -143,9 +154,8 @@ namespace tailgating
          */
         OccupancyResult count_detected_people(cv::Size image_size, const std::vector<Global::YoloDetectBox> &boxes) const;
 
-        std::vector<cv::Point2f> normalized_roi_;
-        detect_utils::BoxAnchor anchor_;
-        std::ostream *log_;
+        RoiOccupancyConfig config_; ///< 当前通道的区域与定位点配置。
+        std::ostream *log_; ///< 可选的告警日志流。
         std::string region_prefix_; ///< 日志与状态标签的区域标识前缀。
         bool previous_alarm_ = false;                          ///< 普通视频上一帧的告警状态。
         std::set<std::vector<std::uint64_t>> reported_groups_; ///< 已产生告警的有序 Track ID 组合。

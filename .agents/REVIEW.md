@@ -125,3 +125,13 @@
 - MSVC x64 Release 的 C++17 和 C++20 构建通过。`test-passage-new-alarm.exe` 验证默认空结果、两人通过后的首次新候选、后续去重、折返抑制，以及对两种区域结果使用相同的布尔查询。混合跟踪视频的两个时间差区域各输出一次候选。
 
 依据见[时间差检测接口](../src/tailgating/passage_timing.hpp)和[通行事件时间差](../README.md#通行事件时间差)。本地夹具与日志位于忽略的 `out/build/x64-release-cxx17`。
+
+## REV-015 · 2026-12-18 · 两种检测器接口统一回归
+
+状态：MSVC x64 Release 的 C++17 和 C++20 全量编译与链接通过。
+
+- `test-unified-detectors.exe` 验证配置构造、区域标识持有、可选结果、旧检测入口、禁用区域和新告警去重。直接调用两个检测器与经 `RegionDetectors` 调用时，日志逐字相同，绘制结果逐像素相同。
+- 重新编译并运行 `test-alarm-accessors.exe` 和 `test-passage-new-alarm.exe`，验证原告警状态及通行候选行为。
+- C++17 图片、普通视频和混合跟踪命令均正常完成。区域人数告警和解除、两处时间差候选均正常输出。
+
+依据见[尾随接口说明](../README.md#尾随方法选择)。本地夹具及日志位于忽略的 `out/build/x64-release-cxx17`。

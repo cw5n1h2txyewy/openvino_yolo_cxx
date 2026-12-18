@@ -130,6 +130,30 @@ Set-Location out/build/x64-release
 
 每个区域分别统计人数、保存通行会话和去重。两个区域重叠时，同一个 Track ID 可以分别参与两个区域的检测。日志及画面标签使用区域标识，画面上建议使用 `gate_a` 这样的 ASCII 标识。
 
+在 C++ 跟踪入口中，两种检测器可通过同样的参数形式创建和调用。日志流和区域标识在构造时设置，后续由实例用于日志与绘制。
+
+```cpp
+tailgating::RoiOccupancy occupancy(roi_config, log, region_id);
+tailgating::PassageTiming passage_timing(timing_config, log, region_id);
+
+const auto detect_and_draw = [&](auto &detector, int label_y) {
+    if (auto result = detector.detect_tracked_frame(image.size(), track_boxes,
+                                                     frame_number, timestamp_seconds))
+    {
+        detector.draw_occupancy(image, *result, label_y);
+        if (result->is_new_alarm())
+        {
+            // 上报该区域的新告警。
+        }
+    }
+};
+
+detect_and_draw(occupancy, 0);
+detect_and_draw(passage_timing, 32);
+```
+
+两种检测器通过 `enabled()` 查询是否配置了区域。跟踪接口返回可选结果，帧号用于日志，时间戳用于通行事件时间差。区域人数检测也支持仅传帧号的入口，通行时间差检测也保留仅传时间戳、直接返回检测结果的入口。图片和普通视频使用区域人数检测。
+
 旧版单区域配置 `tailgating.method` 仍可运行，区域标识为 `default`。迁移时可将原 `tailgating` 对象的内容整体移入 `tailgating.<区域标识>`。
 
 两种方法的几何字段都以原图左上角为原点。`[x, y]` 分别是归一化的横纵坐标，取值为 `[0, 1]`。示例中 `gate_a` 对应测试画面中央宽通道，右侧的 `gate_b` 用于演示第二个区域的配置。实际使用时按机位和通道校准坐标。

@@ -67,27 +67,32 @@ namespace tailgating
         return this->new_alarm_;
     }
 
+    RoiOccupancy::RoiOccupancy(RoiOccupancyConfig config, std::ostream *log, std::string_view region_id)
+        : config_(std::move(config)), log_(log),
+          region_prefix_(region_id.empty() ? "" : "[" + std::string(region_id) + "] ")
+    {
+    }
+
     RoiOccupancy::RoiOccupancy(
         const std::vector<cv::Point2f> &normalized_roi, std::ostream *log, detect_utils::BoxAnchor anchor,
         std::string_view region_id)
-        : normalized_roi_(normalized_roi), anchor_(anchor), log_(log),
-          region_prefix_(region_id.empty() ? "" : "[" + std::string(region_id) + "] ")
+        : RoiOccupancy(RoiOccupancyConfig{normalized_roi, anchor}, log, region_id)
     {
     }
 
     bool RoiOccupancy::enabled() const
     {
-        return !this->normalized_roi_.empty();
+        return !this->config_.roi.empty();
     }
 
     OccupancyResult RoiOccupancy::count_detected_people(
         cv::Size image_size,
         const std::vector<Global::YoloDetectBox> &boxes) const
     {
-        const auto polygon = gate_polygon(image_size, this->normalized_roi_);
+        const auto polygon = gate_polygon(image_size, this->config_.roi);
         OccupancyResult result;
         result.people_count = static_cast<std::size_t>(std::count_if(boxes.begin(), boxes.end(), [&](const auto &box) {
-            return person_in_gate(box, polygon, this->anchor_);
+            return person_in_gate(box, polygon, this->config_.anchor);
         }));
         return result;
     }
@@ -137,19 +142,19 @@ namespace tailgating
     std::optional<OccupancyResult> RoiOccupancy::detect_tracked_frame(
         cv::Size image_size,
         const std::vector<Global::YoloDetectBox> &track_boxes,
-        const int frame_number)
+        int frame_number, double /*timestamp_seconds*/)
     {
         if (!enabled())
         {
             return std::nullopt;
         }
 
-        const auto polygon = gate_polygon(image_size, this->normalized_roi_);
+        const auto polygon = gate_polygon(image_size, this->config_.roi);
         OccupancyResult result;
         auto &ids = result.track_ids;
         for (const auto &box : track_boxes)
         {
-            if (box.track_id != 0 && person_in_gate(box, polygon, this->anchor_))
+            if (box.track_id != 0 && person_in_gate(box, polygon, this->config_.anchor))
             {
                 ids.push_back(box.track_id);
             }
@@ -173,7 +178,7 @@ namespace tailgating
     {
         const bool alarm = result.is_alarm_active();
         const cv::Scalar color = alarm ? cv::Scalar(0, 0, 255) : cv::Scalar(0, 255, 0);
-        const auto polygon = gate_polygon(image.size(), this->normalized_roi_);
+        const auto polygon = gate_polygon(image.size(), this->config_.roi);
         detect_utils::draw_closed_polygon(image, polygon, color, 2);
         if (!this->region_prefix_.empty() && !polygon.empty())
         {

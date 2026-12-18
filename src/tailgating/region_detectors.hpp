@@ -51,6 +51,5 @@ namespace tailgating
 
     private:
         std::map<std::string, std::variant<RoiOccupancy, PassageTiming>> detectors_;
-        std::ostream *log_;
     };
 }
