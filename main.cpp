@@ -30,7 +30,9 @@ int predict_image(
     bool filter_boxes_by_polygon,
     bool show_windows)
 {
+    // 检测尾随
     tailgating::RegionDetectors tailgating_regions(config.tailgating_regions, &std::cout);
+
     const auto suffix = tailgating_regions.output_suffix();
     std::string output_path = fs::path(image_path).stem().string() +
                               std::string(suffix.empty() ? "--predict" : suffix) + ".jpg";
@@ -88,6 +90,8 @@ int predict_image(
     }
 
     detect_utils::draw_detected_object(draw_image, detect_boxes);
+
+    // 检测尾随
     const auto regions = tailgating_regions.detect(draw_image.size(), detect_boxes);
     tailgating_regions.draw(draw_image, regions);
 
@@ -109,7 +113,9 @@ int predict_image(
 
 int predict_video(const Global::GereralConfig &config, const std::string &video_path, bool show_windows)
 {
+    // 检测尾随
     tailgating::RegionDetectors tailgating_regions(config.tailgating_regions, &std::cout);
+
     const auto suffix = tailgating_regions.output_suffix();
     std::string output_path = fs::path(video_path).stem().string() +
                               std::string(suffix.empty() ? "--predict" : suffix) + ".mp4";
@@ -167,6 +173,8 @@ int predict_video(const Global::GereralConfig &config, const std::string &video_
 
         // 将检测框绘制到当前帧上
         detect_utils::draw_detected_object(frame, detect_boxes);
+
+        // 检测尾随
         const auto regions = tailgating_regions.detect(frame.size(), detect_boxes, frame_count + 1);
         tailgating_regions.draw(frame, regions);
 
@@ -209,7 +217,9 @@ int track_video(
     bool enable_line_detection,
     bool show_windows)
 {
+    // 检测尾随
     tailgating::RegionDetectors tailgating_regions(config.tailgating_regions, &std::cout);
+
     std::string output_path = fs::path(video_path).stem().string() + "--track" +
                               (enable_multi_class_tracking ? "--in_multi_class" : "--in_single_class") +
                               std::string(tailgating_regions.output_suffix()) + ".mp4";
@@ -547,6 +557,8 @@ int track_video(
 
         // 将检测框绘制到当前帧上
         detect_utils::draw_detected_object(frame, track_boxes);
+
+        // 检测尾随
         const double seconds = std::chrono::duration<double>(frame_timestamp - stream_start).count();
         const auto regions = tailgating_regions.detect_tracked_frame(frame.size(), track_boxes, frame_count + 1, seconds);
         tailgating_regions.draw(frame, regions);
