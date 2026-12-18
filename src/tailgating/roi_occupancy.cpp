@@ -25,7 +25,7 @@ namespace tailgating
          * @note 归一化坐标 1.0 映射到对应维度的最后一个像素。
          */
         std::vector<cv::Point> gate_polygon(
-            cv::Size image_size,
+            const cv::Size image_size,
             const std::vector<cv::Point2f> &normalized_roi)
         {
             std::vector<cv::Point> polygon;
@@ -46,13 +46,18 @@ namespace tailgating
          * @retval false 检测框属于其他类别，或定位点位于多边形外。
          */
         bool person_in_gate(
-            const Global::YoloDetectBox &box, const std::vector<cv::Point> &polygon, detect_utils::BoxAnchor anchor)
+            const Global::YoloDetectBox &box,
+            const std::vector<cv::Point> &polygon,
+            const detect_utils::BoxAnchor anchor)
         {
             return box.class_name == "person" && detect_utils::box_polygon_test(box, polygon, anchor) >= 0;
         }
     }
 
-    OccupancyResult::OccupancyResult(std::size_t people_count, std::vector<std::uint64_t> track_ids, bool new_alarm)
+    OccupancyResult::OccupancyResult(
+        const std::size_t people_count,
+        std::vector<std::uint64_t> track_ids,
+        const bool new_alarm)
         : people_count(people_count), track_ids(std::move(track_ids)), new_alarm_(new_alarm)
     {
     }
@@ -67,15 +72,20 @@ namespace tailgating
         return this->new_alarm_;
     }
 
-    RoiOccupancy::RoiOccupancy(RoiOccupancyConfig config, std::ostream *log, std::string_view region_id)
+    RoiOccupancy::RoiOccupancy(
+        RoiOccupancyConfig config,
+        std::ostream *const log,
+        const std::string_view region_id)
         : config_(std::move(config)), log_(log),
           region_prefix_(region_id.empty() ? "" : "[" + std::string(region_id) + "] ")
     {
     }
 
     RoiOccupancy::RoiOccupancy(
-        const std::vector<cv::Point2f> &normalized_roi, std::ostream *log, detect_utils::BoxAnchor anchor,
-        std::string_view region_id)
+        const std::vector<cv::Point2f> &normalized_roi,
+        std::ostream *const log,
+        const detect_utils::BoxAnchor anchor,
+        const std::string_view region_id)
         : RoiOccupancy(RoiOccupancyConfig{normalized_roi, anchor}, log, region_id)
     {
     }
@@ -86,7 +96,7 @@ namespace tailgating
     }
 
     OccupancyResult RoiOccupancy::count_detected_people(
-        cv::Size image_size,
+        const cv::Size image_size,
         const std::vector<Global::YoloDetectBox> &boxes) const
     {
         const auto polygon = gate_polygon(image_size, this->config_.roi);
@@ -98,7 +108,8 @@ namespace tailgating
     }
 
     std::optional<OccupancyResult> RoiOccupancy::detect_image(
-        cv::Size image_size, const std::vector<Global::YoloDetectBox> &boxes) const
+        const cv::Size image_size,
+        const std::vector<Global::YoloDetectBox> &boxes) const
     {
         if (!enabled())
         {
@@ -116,7 +127,7 @@ namespace tailgating
     }
 
     std::optional<OccupancyResult> RoiOccupancy::detect_video_frame(
-        cv::Size image_size,
+        const cv::Size image_size,
         const std::vector<Global::YoloDetectBox> &boxes,
         const int frame_number)
     {
@@ -140,9 +151,10 @@ namespace tailgating
     }
 
     std::optional<OccupancyResult> RoiOccupancy::detect_tracked_frame(
-        cv::Size image_size,
+        const cv::Size image_size,
         const std::vector<Global::YoloDetectBox> &track_boxes,
-        int frame_number, double /*timestamp_seconds*/)
+        const int frame_number,
+        const double /*timestamp_seconds*/)
     {
         if (!enabled())
         {
@@ -174,7 +186,10 @@ namespace tailgating
         return result;
     }
 
-    void RoiOccupancy::draw_occupancy(cv::Mat &image, const OccupancyResult &result, int label_y) const
+    void RoiOccupancy::draw_occupancy(
+        cv::Mat &image,
+        const OccupancyResult &result,
+        const int label_y) const
     {
         const bool alarm = result.is_alarm_active();
         const cv::Scalar color = alarm ? cv::Scalar(0, 0, 255) : cv::Scalar(0, 255, 0);

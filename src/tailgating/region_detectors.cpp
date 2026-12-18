@@ -6,7 +6,9 @@
 
 namespace tailgating
 {
-    RegionDetectors::RegionDetectors(const RegionConfigs &configs, std::ostream *log)
+    RegionDetectors::RegionDetectors(
+        const RegionConfigs &configs,
+        std::ostream *const log)
     {
         for (const auto &[id, config] : configs)
         {
@@ -38,7 +40,9 @@ namespace tailgating
     }
 
     RegionResults RegionDetectors::detect(
-        cv::Size image_size, const std::vector<Global::YoloDetectBox> &boxes, int frame_number)
+        const cv::Size image_size,
+        const std::vector<Global::YoloDetectBox> &boxes,
+        const int frame_number)
     {
         RegionResults results;
         for (auto &[id, detector] : this->detectors_)
@@ -57,8 +61,10 @@ namespace tailgating
     }
 
     RegionResults RegionDetectors::detect_tracked_frame(
-        cv::Size image_size, const std::vector<Global::YoloDetectBox> &track_boxes, int frame_number,
-        double timestamp_seconds)
+        const cv::Size image_size,
+        const std::vector<Global::YoloDetectBox> &track_boxes,
+        const int frame_number,
+        const double timestamp_seconds)
     {
         RegionResults results;
         for (auto &[id, detector] : this->detectors_)
@@ -73,7 +79,9 @@ namespace tailgating
         return results;
     }
 
-    void RegionDetectors::draw(cv::Mat &frame, const RegionResults &results) const
+    void RegionDetectors::draw(
+        cv::Mat &frame,
+        const RegionResults &results) const
     {
         constexpr int label_spacing = 32;
         int label_y = 0;

@@ -103,7 +103,10 @@ namespace tailgating
          * @param[in,out] log 可选日志流，其生命周期须覆盖本实例。
          * @param[in] region_id 日志和画面中的区域标识，可留空。
          */
-        explicit PassageTiming(PassageTimingConfig config, std::ostream *log = nullptr, std::string_view region_id = {});
+        explicit PassageTiming(
+            PassageTimingConfig config,
+            std::ostream *const log = nullptr,
+            const std::string_view region_id = {});
 
         /**
          * @brief 查询通行时间差检测是否启用。
@@ -121,8 +124,10 @@ namespace tailgating
          * @throws std::invalid_argument 原图尺寸或时间戳无效。
          */
         std::optional<PassageTimingResult> detect_tracked_frame(
-            cv::Size image_size, const std::vector<Global::YoloDetectBox> &track_boxes,
-            int frame_number, double timestamp_seconds);
+            const cv::Size image_size,
+            const std::vector<Global::YoloDetectBox> &track_boxes,
+            const int frame_number,
+            const double timestamp_seconds);
 
         /**
          * @brief 绘制通道几何，并在右上角显示当前帧的人数、Track ID 和候选数。
@@ -130,7 +135,10 @@ namespace tailgating
          * @param[in] result 本实例为该帧返回的检测结果。
          * @param[in] label_y 右上角标签距画面顶部的像素偏移。
          */
-        void draw_occupancy(cv::Mat &image, const PassageTimingResult &result, int label_y = 0) const;
+        void draw_occupancy(
+            cv::Mat &image,
+            const PassageTimingResult &result,
+            const int label_y = 0) const;
 
     private:
         /**
@@ -143,8 +151,9 @@ namespace tailgating
          * @throws std::invalid_argument 原图尺寸无效或时间戳无效及未递增。
          */
         PassageTimingResult process_tracked_frame(
-            cv::Size image_size, const std::vector<Global::YoloDetectBox> &track_boxes,
-            double timestamp_seconds);
+            const cv::Size image_size,
+            const std::vector<Global::YoloDetectBox> &track_boxes,
+            const double timestamp_seconds);
 
         using EventTimes = std::array<std::optional<double>, static_cast<std::size_t>(PassageEvent::count)>;
         using SessionPair = std::pair<std::uint64_t, std::uint64_t>;
@@ -174,14 +183,16 @@ namespace tailgating
          * @return 各参考事件的插值时刻，未观察到的事件为空。
          */
         EventTimes observe_events(
-            const Observation &previous, const Observation &current, const cv::Point2d &pixel_scale) const;
+            const Observation &previous,
+            const Observation &current,
+            const cv::Point2d &pixel_scale) const;
 
         /**
          * @brief 按各规则的当前参考事件顺序匹配相邻会话。
          * @param[in] timestamp_seconds 当前帧的时间戳。
          * @return 通过规则融合且此前尚未报告的候选。
          */
-        std::vector<PassageTimingCandidate> match_candidates(double timestamp_seconds);
+        std::vector<PassageTimingCandidate> match_candidates(const double timestamp_seconds);
 
         /// 当前通道的几何、时间差规则和观测窗口配置。
         PassageTimingConfig config_;

@@ -142,3 +142,10 @@
 - `test-private-passage-events.exe` 通过公开入口复验首次候选、同对会话去重、折返和缺失入口事件。混合跟踪命令正常输出人数告警与时间差候选。
 
 依据见[时间差检测接口](../src/tailgating/passage_timing.hpp)和[跟踪接口说明](../README.md#尾随方法选择)。本地夹具和日志位于忽略的 `out/build/x64-release-cxx17`。
+
+## REV-017 · 2026-12-18 · 格式化及 const 参数一致性回归
+
+- 对照三组头文件与实现的 23 个类成员函数签名（含重载），确认参数及 const 一致。恢复三个移动构造值参数的非 const、时间差必传时间戳，以及 ROI 构造重载的原必填条件。
+- MSVC x64 Release 的 C++17 和 C++20 全量构建通过。`test-const-fix.exe` 验证省略时间戳无法调用、空 ROI 旧构造无歧义，以及 Track ID 容器保持移动语义。原告警与通行事件夹具和混合跟踪命令通过。
+
+本地夹具与日志位于忽略的 `out/build/x64-release-cxx17`。

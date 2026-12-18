@@ -29,7 +29,10 @@ namespace tailgating
          * @param[in] fraction 交点沿轨迹线段的位置比例，范围为 [0, 1]。
          * @return 两次观测之间的事件时刻，比例为 0 或 1 时返回对应的端点时刻。
          */
-        double interpolate_time(double previous_seconds, double current_seconds, double fraction)
+        double interpolate_time(
+            const double previous_seconds,
+            const double current_seconds,
+            const double fraction)
         {
             if (fraction == 1.0)
             {
@@ -44,7 +47,9 @@ namespace tailgating
          * @param[in] should_erase 删除条件，返回 true 时移除当前元素。
          */
         template <typename Container, typename Predicate>
-        void erase_matching(Container &items, const Predicate &should_erase)
+        void erase_matching(
+            Container &items,
+            const Predicate &should_erase)
         {
             for (auto item = items.begin(); item != items.end();)
             {
@@ -69,7 +74,9 @@ namespace tailgating
          * @return 交点沿观测线段的比例，平行或未相交时为空。
          */
         std::optional<double> crossing_fraction(
-            const PassageLine &line, const cv::Point2d &from, const cv::Point2d &to)
+            const PassageLine &line,
+            const cv::Point2d &from,
+            const cv::Point2d &to)
         {
             const auto &a = line[0];
             const auto &b = line[1];
@@ -107,8 +114,11 @@ namespace tailgating
          * @return 正向穿线比例，反向、仅触线或未穿线时为空。
          */
         std::optional<double> forward_crossing(
-            const PassageLine &line, const PassageLine &axis,
-            const cv::Point2d &from, const cv::Point2d &to, const cv::Point2d &pixel_scale)
+            const PassageLine &line,
+            const PassageLine &axis,
+            const cv::Point2d &from,
+            const cv::Point2d &to,
+            const cv::Point2d &pixel_scale)
         {
             const auto direction = axis[1] - axis[0];
             const auto motion = to - from;
@@ -128,7 +138,10 @@ namespace tailgating
         }
     }
 
-    PassageTiming::PassageTiming(PassageTimingConfig config, std::ostream *log, std::string_view region_id)
+    PassageTiming::PassageTiming(
+        PassageTimingConfig config,
+        std::ostream *const log,
+        const std::string_view region_id)
         : config_(std::move(config)), log_(log),
           region_prefix_(region_id.empty() ? "" : "[" + std::string(region_id) + "] ")
     {
@@ -140,7 +153,9 @@ namespace tailgating
     }
 
     PassageTiming::EventTimes PassageTiming::observe_events(
-        const Observation &previous, const Observation &current, const cv::Point2d &pixel_scale) const
+        const Observation &previous,
+        const Observation &current,
+        const cv::Point2d &pixel_scale) const
     {
         EventTimes events{};
         const auto &roi = this->config_.tracking_roi;
@@ -191,7 +206,7 @@ namespace tailgating
         return events;
     }
 
-    std::vector<PassageTimingCandidate> PassageTiming::match_candidates(double timestamp_seconds)
+    std::vector<PassageTimingCandidate> PassageTiming::match_candidates(const double timestamp_seconds)
     {
         std::map<SessionPair, std::vector<PassageTimeMatch>> matches;
         const double oldest = timestamp_seconds - this->config_.history_duration;
@@ -246,8 +261,10 @@ namespace tailgating
     }
 
     std::optional<PassageTimingResult> PassageTiming::detect_tracked_frame(
-        cv::Size image_size, const std::vector<Global::YoloDetectBox> &track_boxes,
-        int frame_number, double timestamp_seconds)
+        const cv::Size image_size,
+        const std::vector<Global::YoloDetectBox> &track_boxes,
+        const int frame_number,
+        const double timestamp_seconds)
     {
         if (!enabled())
         {
@@ -273,7 +290,9 @@ namespace tailgating
     }
 
     PassageTimingResult PassageTiming::process_tracked_frame(
-        cv::Size image_size, const std::vector<Global::YoloDetectBox> &track_boxes, double timestamp_seconds)
+        const cv::Size image_size,
+        const std::vector<Global::YoloDetectBox> &track_boxes,
+        const double timestamp_seconds)
     {
         if (image_size.width < 2 || image_size.height < 2 || !std::isfinite(timestamp_seconds) ||
             timestamp_seconds < 0 || (this->last_timestamp_ && timestamp_seconds <= *this->last_timestamp_))
@@ -363,7 +382,9 @@ namespace tailgating
     }
 
     void PassageTiming::draw_occupancy(
-        cv::Mat &image, const PassageTimingResult &result, int label_y) const
+        cv::Mat &image,
+        const PassageTimingResult &result,
+        const int label_y) const
     {
         const auto pixel = [image_size = image.size()](const cv::Point2d &point) {
             return detect_utils::normalized_to_pixel(point, image_size);
