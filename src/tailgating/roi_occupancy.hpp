@@ -34,13 +34,35 @@ namespace tailgating
         std::size_t people_count = 0;         ///< 当前帧通道内的人数。
         std::vector<std::uint64_t> track_ids; ///< 通道内有效的 Track ID，升序且无重复。普通检测时为空。
 
+        /// 创建人数为零且无新告警的结果。
+        OccupancyResult() = default;
+
+        /**
+         * @brief 按给定人数、轨迹 ID 和新告警标志构造检测结果。
+         * @param[in] people_count 当前帧通道内的人数。
+         * @param[in] track_ids 已排序且去重的通道内 Track ID。
+         * @param[in] new_alarm 本次检测是否产生新的告警事件。
+         */
+        OccupancyResult(std::size_t people_count, std::vector<std::uint64_t> track_ids = {}, bool new_alarm = false);
+
         /**
          * @brief 根据当前帧人数判断告警状态。
          * @retval true 通道内有两人或以上。
          * @retval false 通道内少于两人。
-         * @note 即使同一组 Track ID 已经记录过告警，当前帧仍按实际人数判断。
+         * @note 即使同一组 Track ID 已经记录过告警，当前帧仍按实际人数判断。上报新告警应使用 is_new_alarm()。
          */
-        bool alarm_active() const;
+        bool is_alarm_active() const;
+
+        /**
+         * @brief 查询本次检测是否产生新的告警事件。
+         * @retval true 本次检测产生新告警，可对外上报。
+         * @retval false 本次检测未产生新告警。
+         */
+        bool is_new_alarm() const;
+
+    private:
+        friend class RoiOccupancy;
+        bool new_alarm_ = false; ///< 由检测器根据告警去重状态设置。
     };
 
     /**
@@ -75,7 +97,8 @@ namespace tailgating
          * @brief 统计静态图像的通道人数，并向配置的日志流写入人数和告警状态。
          * @param[in] image_size 原图尺寸，宽和高均为正数。
          * @param[in] boxes 当前图像中以原图像素坐标表示的检测框。
-         * @return 当前图像的区域占用结果，Track ID 列表为空。禁用时返回 `std::nullopt`。
+         * @return 当前图像的区域占用结果，满足告警条件时 is_new_alarm() 为 true。
+         *         Track ID 列表为空。禁用时返回 `std::nullopt`。
          */
         std::optional<OccupancyResult> detect_image(
             cv::Size image_size, const std::vector<Global::YoloDetectBox> &boxes) const;
@@ -85,18 +108,20 @@ namespace tailgating
          * @param[in] image_size 原始视频帧尺寸，宽和高均为正数。
          * @param[in] boxes 当前帧中以原图像素坐标表示的检测框。
          * @param[in] frame_number 当前帧在输入视频中的序号，从 1 开始。
-         * @return 当前帧的区域占用结果，Track ID 列表为空。禁用时返回 `std::nullopt`。
+         * @return 当前帧的区域占用结果，从正常状态切换到告警状态时 is_new_alarm() 为 true。
+         *         Track ID 列表为空。禁用时返回 `std::nullopt`。
          */
         std::optional<OccupancyResult> detect_video_frame(
             cv::Size image_size, const std::vector<Global::YoloDetectBox> &boxes, const int frame_number);
 
         /**
          * @brief 统计跟踪视频的当前帧人数和 Track ID。
-         * @details 提供日志流时，每组达到告警条件的 Track ID 在同一实例中只记录首次报警帧。
+         * @details 每组达到告警条件的 Track ID 在同一实例中只产生一次新告警；提供日志流时记录该帧。
          * @param[in] image_size 原始视频帧尺寸，宽和高均为正数。
          * @param[in] track_boxes 当前帧中已确认的跟踪框，使用原图像素坐标。ID 为 0 的框不参与计数。
          * @param[in] frame_number 当前帧在输入视频中的序号，从 1 开始。
-         * @return 当前帧人数及排序去重后的 Track ID。禁用时返回 `std::nullopt`。
+         * @return 当前帧人数、排序去重后的 Track ID 及首次告警标志（通过 is_new_alarm() 查询）。
+         *         禁用时返回 `std::nullopt`。
          */
         std::optional<OccupancyResult> detect_tracked_frame(
             cv::Size image_size, const std::vector<Global::YoloDetectBox> &track_boxes, const int frame_number);
@@ -123,6 +148,6 @@ namespace tailgating
         std::ostream *log_;
         std::string region_prefix_; ///< 日志与状态标签的区域标识前缀。
         bool previous_alarm_ = false;                          ///< 普通视频上一帧的告警状态。
-        std::set<std::vector<std::uint64_t>> reported_groups_; ///< 已记录告警的有序 Track ID 组合。
+        std::set<std::vector<std::uint64_t>> reported_groups_; ///< 已产生告警的有序 Track ID 组合。
     };
 }

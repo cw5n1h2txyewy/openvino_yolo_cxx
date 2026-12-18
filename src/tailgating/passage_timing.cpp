@@ -337,7 +337,7 @@ namespace tailgating
         {
             roi.push_back(pixel(point));
         }
-        const cv::Scalar color = result.candidates.empty() ? cv::Scalar(0, 200, 255) : cv::Scalar(0, 0, 255);
+        const cv::Scalar color = result.is_new_alarm() ? cv::Scalar(0, 0, 255) : cv::Scalar(0, 200, 255);
         detect_utils::draw_closed_polygon(frame, roi, color, 2);
         const std::string prefix = region_id.empty() ? "" : "[" + std::string(region_id) + "] ";
         const double geometry_label_scale = std::clamp(frame.cols / 1600.0, 0.48, 0.85);

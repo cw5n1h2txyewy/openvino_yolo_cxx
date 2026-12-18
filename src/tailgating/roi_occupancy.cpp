@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <ostream>
 #include <string>
+#include <utility>
 #include <opencv2/imgproc.hpp>
 #include "global_vars.hpp"
 #include "utils/cv_math.hpp"
@@ -51,9 +52,19 @@ namespace tailgating
         }
     }
 
-    bool OccupancyResult::alarm_active() const
+    OccupancyResult::OccupancyResult(std::size_t people_count, std::vector<std::uint64_t> track_ids, bool new_alarm)
+        : people_count(people_count), track_ids(std::move(track_ids)), new_alarm_(new_alarm)
+    {
+    }
+
+    bool OccupancyResult::is_alarm_active() const
     {
         return this->people_count >= minimum_people;
+    }
+
+    bool OccupancyResult::is_new_alarm() const
+    {
+        return this->new_alarm_;
     }
 
     RoiOccupancy::RoiOccupancy(
@@ -90,10 +101,11 @@ namespace tailgating
         }
 
         auto result = count_detected_people(image_size, boxes);
+        result.new_alarm_ = result.is_alarm_active();
         if (this->log_)
         {
             *this->log_ << this->region_prefix_ << "People in gate: " << result.people_count
-                        << ", tailgating: " << (result.alarm_active() ? "ALARM" : "clear") << '\n';
+                        << ", tailgating: " << (result.is_alarm_active() ? "ALARM" : "clear") << '\n';
         }
         return result;
     }
@@ -109,13 +121,15 @@ namespace tailgating
         }
 
         auto result = count_detected_people(image_size, boxes);
-        const bool alarm = result.alarm_active();
-        // 每帧都返回实际占用情况，日志只在报警或解除时写入。
-        if (this->log_ && alarm != this->previous_alarm_)
+        const bool alarm = result.is_alarm_active();
+        // 无日志流时也维护状态，确保调用方可以直接使用告警事件。
+        const bool alarm_changed = alarm != this->previous_alarm_;
+        result.new_alarm_ = alarm && alarm_changed;
+        this->previous_alarm_ = alarm;
+        if (this->log_ && alarm_changed)
         {
             *this->log_ << this->region_prefix_ << "Frame " << frame_number << ", people in gate: " << result.people_count
                         << ", tailgating: " << (alarm ? "ALARM" : "clear") << '\n';
-            this->previous_alarm_ = alarm;
         }
         return result;
     }
@@ -145,8 +159,9 @@ namespace tailgating
         ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
         result.people_count = ids.size();
 
-        // 同组 ID 重现时仍返回本帧结果，仅抑制重复的告警日志。
-        if (this->log_ && result.alarm_active() && this->reported_groups_.insert(ids).second)
+        // 同组 ID 重现时仍返回本帧人数，但只在首次达到告警条件时产生新事件。
+        result.new_alarm_ = result.is_alarm_active() && this->reported_groups_.insert(ids).second;
+        if (this->log_ && result.is_new_alarm())
         {
             *this->log_ << this->region_prefix_ << "Frame " << frame_number << ", people in gate: " << result.people_count
                         << ", tailgating: ALARM, track IDs: [" << format_track_ids(ids) << "]\n";
@@ -156,7 +171,7 @@ namespace tailgating
 
     void RoiOccupancy::draw_occupancy(cv::Mat &image, const OccupancyResult &result, int label_y) const
     {
-        const bool alarm = result.alarm_active();
+        const bool alarm = result.is_alarm_active();
         const cv::Scalar color = alarm ? cv::Scalar(0, 0, 255) : cv::Scalar(0, 255, 0);
         const auto polygon = gate_polygon(image.size(), this->normalized_roi_);
         detect_utils::draw_closed_polygon(image, polygon, color, 2);

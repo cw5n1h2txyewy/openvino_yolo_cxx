@@ -102,3 +102,26 @@
 - MSVC x64 Release 的 C++17 和 C++20 均构建通过。`test-default-sample-gap.exe` 验证省略、显式 0.3 秒、无效零值，以及相邻观测恰好 0.5 秒仍能过线、大于 0.5 秒重新采样。混合跟踪对省略 `trajectory` 和空对象的两个区域均输出时间差候选。
 
 依据见[配置解析](../src/tailgating/passage_timing_config.cpp)和[参数说明](../README.md#通道几何和轨迹)。本地验证夹具与日志位于忽略的 `out/build/x64-release-cxx17`。
+
+## REV-012 · 2026-12-18 · 区域人数检测的新告警标志
+
+状态：MSVC x64 Release 的 C++17 与 C++20 全量重编、链接均通过。
+
+- `test-occupancy-new-alarm.exe` 覆盖有日志和无日志的跟踪组合首次告警、重复帧、同组重新进入及新组合，验证普通视频告警状态切换、独立图片、禁用区域和区域级去重。重复组的当前状态与首次告警帧一致，绘制结果逐像素相同。
+- C++17 混合跟踪视频的原人数告警日志仍为同组一次，时间差区域候选与输出视频正常。
+
+依据见[人数检测说明](../README.md#区域人数检测)。本地夹具与日志位于忽略的 `out/build/x64-release-cxx17`。
+
+## REV-013 · 2026-12-18 · 统一区域人数告警查询接口
+
+- 对外布尔查询统一为 `is_alarm_active()` 和 `is_new_alarm()`。新告警状态由检测器写入私有成员，常用的结果列表初始化方式通过构造函数支持。使用原名称的调用方需更新。
+- MSVC x64 Release 的 C++17 与 C++20 全量构建通过。`test-alarm-accessors.exe` 验证默认构造、常用列表初始化、带日志和无日志的去重、图像及普通视频告警。混合跟踪视频的告警日志仍按同区同组一次输出。
+
+依据见[人数检测接口](../src/tailgating/roi_occupancy.hpp)和[对接说明](../README.md#区域人数检测)。本地夹具与日志位于忽略的 `out/build/x64-release-cxx17`。
+
+## REV-014 · 2026-12-18 · 通行时间差结果共用新告警查询
+
+- `PassageTimingResult::is_new_alarm()` 根据本帧候选列表计算，直接复用既有会话对去重结果，绘制同样使用此查询着色。
+- MSVC x64 Release 的 C++17 和 C++20 构建通过。`test-passage-new-alarm.exe` 验证默认空结果、两人通过后的首次新候选、后续去重、折返抑制，以及对两种区域结果使用相同的布尔查询。混合跟踪视频的两个时间差区域各输出一次候选。
+
+依据见[时间差检测接口](../src/tailgating/passage_timing.hpp)和[通行事件时间差](../README.md#通行事件时间差)。本地夹具与日志位于忽略的 `out/build/x64-release-cxx17`。

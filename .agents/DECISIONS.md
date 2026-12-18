@@ -68,3 +68,13 @@
 - demo 默认仍用 C++20，可通过 `CMAKE_CXX_STANDARD=17` 在独立目录完整构建和链接，便于移植前验证兼容性。
 
 依据见[构建说明](../README.md#构建)、[时间差实现](../src/tailgating/passage_timing.cpp)和[验证 REV-007](REVIEW.md)。
+
+## DEC-009 · 2026-12-18 · 区域人数检测分别返回当前状态和新告警
+
+状态：已采纳，扩展 DEC-002 的告警接口，并统一两种方法的新告警查询。
+
+- `OccupancyResult::is_new_alarm()` 表示可对外上报的新告警。图片按单次检测，普通视频按进入告警状态的那一帧，跟踪视频按每个区域实例首次出现的完整 Track ID 组合产生新告警。
+- 去重状态独立于可选日志流维护。`is_alarm_active()` 继续按当前人数返回占用状态，用于持续显示。
+- `PassageTimingResult::is_new_alarm()` 同样用于上报新告警，直接判断本帧首次命中的 `candidates` 是否非空。两种结果类型共享新告警查询接口。
+
+依据见[人数检测接口](../src/tailgating/roi_occupancy.hpp)、[实现](../src/tailgating/roi_occupancy.cpp)和[时间差接口](../src/tailgating/passage_timing.hpp)及[验证 REV-012、REV-014](REVIEW.md)。

@@ -77,6 +77,13 @@ namespace tailgating
         std::size_t people_count = 0; ///< 定位点在观测区内或边界上的已确认人数。
         std::vector<PassageTimingCandidate> candidates; ///< 本帧首次命中的候选。
         std::vector<std::uint64_t> track_ids; ///< 按 ID 升序排列的本帧区内人员。
+
+        /**
+         * @brief 查询本帧是否产生新的、经过会话去重的候选告警。
+         * @retval true 本帧至少产生一个新候选，可对外上报。
+         * @retval false 本帧没有新候选。
+         */
+        bool is_new_alarm() const { return !this->candidates.empty(); }
     };
 
     /**
