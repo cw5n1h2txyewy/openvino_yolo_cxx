@@ -117,25 +117,12 @@ namespace tailgating
          * @param[in] track_boxes 当前帧已确认的跟踪框，使用原图像素坐标。
          * @param[in] frame_number 当前帧在输入视频中的序号，从 1 开始。
          * @param[in] timestamp_seconds 取帧时的单调时间戳，单位为秒，须逐帧严格递增。
-         * @return 当前帧的检测结果，禁用时返回 `std::nullopt`。
+         * @return 当前帧的检测结果，每对会话最多返回一次新候选；禁用时返回 `std::nullopt`。
          * @throws std::invalid_argument 原图尺寸或时间戳无效。
          */
         std::optional<PassageTimingResult> detect_tracked_frame(
             cv::Size image_size, const std::vector<Global::YoloDetectBox> &track_boxes,
             int frame_number, double timestamp_seconds);
-
-        /**
-         * @brief 处理当前帧并更新通行会话，兼容仅提供时间戳的调用。
-         * @details 在已启用的检测器上使用此入口可直接获取检测结果。带帧号的重载同时支持记录候选日志。
-         * @param[in] image_size 原图尺寸，宽和高至少为两个像素。
-         * @param[in] track_boxes 当前帧在原图像素坐标中的已确认跟踪框。
-         * @param[in] timestamp_seconds 取到当前帧时的单调时间戳，单位为秒，须逐帧严格递增。
-         * @return 观测区内的当前人数、人员 Track ID 及本帧首次命中的候选，每对会话最多返回一次。
-         * @throws std::invalid_argument 原图尺寸无效或时间戳无效及未递增。
-         */
-        PassageTimingResult detect_tracked_frame(
-            cv::Size image_size, const std::vector<Global::YoloDetectBox> &track_boxes,
-            double timestamp_seconds);
 
         /**
          * @brief 绘制通道几何，并在右上角显示当前帧的人数、Track ID 和候选数。
@@ -146,6 +133,19 @@ namespace tailgating
         void draw_occupancy(cv::Mat &image, const PassageTimingResult &result, int label_y = 0) const;
 
     private:
+        /**
+         * @brief 处理当前帧，更新通行会话并生成新候选。
+         * @details 调用前须确认检测器已启用。
+         * @param[in] image_size 原图尺寸，宽和高至少为两个像素。
+         * @param[in] track_boxes 当前帧在原图像素坐标中的已确认跟踪框。
+         * @param[in] timestamp_seconds 取到当前帧时的单调时间戳，单位为秒，须逐帧严格递增。
+         * @return 观测区内的当前人数、人员 Track ID 及本帧首次命中的候选。
+         * @throws std::invalid_argument 原图尺寸无效或时间戳无效及未递增。
+         */
+        PassageTimingResult process_tracked_frame(
+            cv::Size image_size, const std::vector<Global::YoloDetectBox> &track_boxes,
+            double timestamp_seconds);
+
         using EventTimes = std::array<std::optional<double>, static_cast<std::size_t>(PassageEvent::count)>;
         using SessionPair = std::pair<std::uint64_t, std::uint64_t>;
 

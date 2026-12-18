@@ -135,3 +135,10 @@
 - C++17 图片、普通视频和混合跟踪命令均正常完成。区域人数告警和解除、两处时间差候选均正常输出。
 
 依据见[尾随接口说明](../README.md#尾随方法选择)。本地夹具及日志位于忽略的 `out/build/x64-release-cxx17`。
+
+## REV-016 · 2026-12-18 · 通行时间差内部处理与公开入口拆分
+
+- MSVC x64 Release 的 C++17 和 C++20 全量构建通过。`test-private-passage-core.exe` 的编译期检查确认公开方法只接受四参数，运行时验证可选结果、独立日志和混合绘制。
+- `test-private-passage-events.exe` 通过公开入口复验首次候选、同对会话去重、折返和缺失入口事件。混合跟踪命令正常输出人数告警与时间差候选。
+
+依据见[时间差检测接口](../src/tailgating/passage_timing.hpp)和[跟踪接口说明](../README.md#尾随方法选择)。本地夹具和日志位于忽略的 `out/build/x64-release-cxx17`。

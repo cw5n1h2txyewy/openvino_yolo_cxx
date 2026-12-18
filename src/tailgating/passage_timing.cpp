@@ -254,7 +254,7 @@ namespace tailgating
             return std::nullopt;
         }
 
-        auto result = detect_tracked_frame(image_size, track_boxes, timestamp_seconds);
+        auto result = this->process_tracked_frame(image_size, track_boxes, timestamp_seconds);
         if (this->log_)
         {
             for (const auto &candidate : result.candidates)
@@ -272,7 +272,7 @@ namespace tailgating
         return result;
     }
 
-    PassageTimingResult PassageTiming::detect_tracked_frame(
+    PassageTimingResult PassageTiming::process_tracked_frame(
         cv::Size image_size, const std::vector<Global::YoloDetectBox> &track_boxes, double timestamp_seconds)
     {
         if (image_size.width < 2 || image_size.height < 2 || !std::isfinite(timestamp_seconds) ||

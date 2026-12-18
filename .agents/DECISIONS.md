@@ -81,10 +81,19 @@
 
 ## DEC-010 · 2026-12-18 · 两种跟踪检测器统一调用接口
 
-状态：已采纳。
+状态：统一接口已采纳。保留三参数时间差公开入口的决定由 DEC-011 superseded。
 
 - 两种检测器均使用配置对象、可选日志流和区域标识创建实例。跟踪入口统一为 `detect_tracked_frame(image_size, track_boxes, frame_number, timestamp_seconds)`，返回可选的本方法结果。绘制统一为 `draw_occupancy(image, result, label_y)`，区域名称由实例持有。
 - 区域人数检测保留原 ROI 顶点构造和仅传帧号的调用。通行时间差检测保留仅传时间戳的检测入口。原先在时间差绘制时传入的区域标识迁移到构造函数中。
 - 每个实例仍独立维护告警去重。`RegionDetectors` 通过共有方法分发跟踪和绘制，并由对应检测器记录日志。
 
 依据见[人数接口](../src/tailgating/roi_occupancy.hpp)、[时间差接口](../src/tailgating/passage_timing.hpp)、[区域分发](../src/tailgating/region_detectors.cpp)和[验证 REV-015](REVIEW.md)。
+
+## DEC-011 · 2026-12-18 · 通行时间差只公开统一跟踪入口
+
+状态：已采纳，接替 DEC-010 中保留三参数入口的决定。
+
+- `PassageTiming::detect_tracked_frame(image_size, track_boxes, frame_number, timestamp_seconds)` 是唯一公开的跟踪入口，统一处理启用判断、候选日志和可选结果。
+- 时间差计算由私有 `process_tracked_frame` 执行。使用原三参数公开入口的代码需补充帧号，并检查 `std::optional` 结果。
+
+依据见[时间差检测接口](../src/tailgating/passage_timing.hpp)和[验证 REV-016](REVIEW.md)。
