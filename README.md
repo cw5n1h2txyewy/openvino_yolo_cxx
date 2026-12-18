@@ -96,6 +96,216 @@ Set-Location out/build/x64-release
 .\main.exe --mode track_video --tailgating --no-gui --model-config ..\..\..\models\metadata.json --input "..\..\..\videos\tailgating-detection\record_20261026_093804.mp4"
 ```
 
+## C++ 尾随检测接口
+
+两种检测器都支持 C++17，可以直接在业务程序中调用。检测器接收 YOLO 或 ByteTrack 的输出，调用检测方法即可取得结果，需要显示时再调用绘制方法。
+
+### 公共接口和输入约定
+
+```cpp
+#include <algorithm>
+#include <chrono>
+#include <iostream>
+#include <variant>
+#include "global_funcs.hpp"
+#include "tailgating/roi_occupancy.hpp"
+#include "tailgating/passage_timing.hpp"
+#include "tailgating/region_detectors.hpp"
+```
+
+| 参数 | 含义 |
+| --- | --- |
+| `image_size` | 原始图片或视频帧尺寸，通常通过 `image.size()` 或 `frame.size()` 获取。时间差检测要求宽、高至少为 2 像素。 |
+| `boxes` / `detect_boxes` | 当前帧的 `std::vector<Global::YoloDetectBox>` 普通检测结果。 |
+| `track_boxes` | 当前帧已确认的 `std::vector<Global::YoloDetectBox>` 跟踪结果，有效 `track_id` 须非 0。同一个人连续帧应使用相同 ID。 |
+| `frame_number` | 当前视频帧序号，从 1 开始，用于日志及定位告警帧。 |
+| `timestamp_seconds` | 取帧时刻的 `double` 单调时间戳，单位为秒。时间差检测要求非负且逐帧严格递增，区域人数检测可省略此参数。 |
+| `log` | 可选 `std::ostream*`，传入 `&std::cout` 或文件流指针可输出日志，传入 `nullptr` 时可只取得结果。日志流须在检测器整个生命周期内有效。 |
+| `region_id` | 区域标识，显示在日志和画面标签上。 |
+| `label_y` | 右上角标签距画面顶部的像素偏移，默认 `0`；绘制多个区域时可使用 `0`、`32`、`64` 等值。 |
+
+人体框使用原图像素坐标 `left`、`top`、`right`、`bottom`，`class_name` 为 `person` 的目标才参与尾随检测。ROI、多边形参考线等配置使用原图归一化坐标。
+
+每个视频流的每个安检区域应创建一个检测器实例，并在逐帧处理中持续使用，以保存告警去重、通行事件等状态。处理空检测框或空跟踪框的帧时也应调用检测方法，以便更新告警或清理超时观测。切换到新的独立视频时重新创建检测器。
+
+以下示例先读取 [metadata.json](models/metadata.json) 中的区域配置，假定程序在 `out/build/x64-release` 下运行。后续代码中的 `image`、`frame`、检测框及跟踪框由业务程序提供，`draw` 为调用方决定是否绘制的布尔变量。
+
+```cpp
+const auto config = Global::read_config("../../../models/metadata.json");
+```
+
+直接构造单个检测器时须选择与区域 `method` 一致的配置类型。多区域或可能切换检测方法的场景可以直接使用下文的 `RegionDetectors`。
+
+### 区域人数检测（RoiOccupancy）
+
+适合静态图片、普通视频和跟踪视频中判断同一时刻的通道占用人数。创建时传入 `RoiOccupancyConfig`，区域配置包括归一化多边形 `roi` 和人体框定位点 `anchor`。
+
+```cpp
+const auto &roi_config = std::get<tailgating::RoiOccupancyConfig>(
+    config.tailgating_regions.at("gate_a"));
+tailgating::RoiOccupancy occupancy(roi_config, nullptr, "gate_a");
+```
+
+若业务程序直接维护 ROI 坐标，也可以使用 `RoiOccupancy(normalized_roi, log, anchor, region_id)` 构造，其中后三个参数可省略，定位点默认取框中心。
+
+| 主要方法 | 使用场景及返回值 |
+| --- | --- |
+| `enabled()` | 检查是否配置通道区域，返回 `bool`。 |
+| `detect_image(image_size, boxes)` | 检测单张图片，按人体框计数，每张图片独立判断新告警。 |
+| `detect_video_frame(image_size, boxes, frame_number)` | 处理普通视频的一帧，人数首次从少于 2 人变为至少 2 人时产生新告警。 |
+| `detect_tracked_frame(image_size, track_boxes, frame_number, timestamp_seconds = 0.0)` | 处理跟踪视频的一帧，按不同 Track ID 计数，同一完整 ID 组合只产生一次新告警。 |
+| `draw_occupancy(image, result, label_y = 0)` | 根据检测结果将通道轮廓、人数及 Track ID 绘制到图像上，调用是可选的。 |
+
+三个检测方法均返回 `std::optional<tailgating::OccupancyResult>`。区域为空、检测器未启用时返回 `std::nullopt`，启用后即使人数为 0 也会返回有效结果。
+
+分别在单张图片、普通视频或跟踪视频的处理位置选择对应方法，以下三种调用方式独立使用。
+
+```cpp
+// 单张图片
+const auto image_result = occupancy.detect_image(image.size(), detect_boxes);
+
+// 普通视频：每处理一帧调用一次
+const auto video_result = occupancy.detect_video_frame(
+    frame.size(), detect_boxes, frame_number);
+
+// 跟踪视频：每处理一帧调用一次
+const auto tracked_result = occupancy.detect_tracked_frame(
+    frame.size(), track_boxes, frame_number);
+```
+
+`OccupancyResult` 的主要成员及方法如下。
+
+| 成员或方法 | 含义 |
+| --- | --- |
+| `people_count` | 当前帧区域内人数。 |
+| `track_ids` | 当前帧区域内有效的 Track ID，升序且无重复；普通图片和视频检测时为空。 |
+| `is_alarm_active()` | 当前区域内至少有两人时为 `true`，可用于持续告警状态。 |
+| `is_new_alarm()` | 本次检测产生新告警时为 `true`，可用于一次性上报告警。 |
+
+例如，在跟踪视频中取得结果后，可以读取人数、上报新告警，并按需绘制。
+
+```cpp
+if (tracked_result)
+{
+    const auto &result = *tracked_result;
+    std::cout << "People: " << result.people_count
+              << ", alarm active: " << result.is_alarm_active() << '\n';
+
+    if (result.is_new_alarm())
+    {
+        // 上报一次新告警，可附带 result.track_ids。
+    }
+    if (draw)
+    {
+        occupancy.draw_occupancy(frame, result);
+    }
+}
+```
+
+### 通行事件时间差（PassageTiming）
+
+适合已有稳定 Track ID、需要根据通行时刻差判断尾随的视频流。`PassageTimingConfig` 包含观测区、通行轴、参考线、时间差规则、人体框定位点及时间窗口；具体字段见[通道几何和轨迹](#通道几何和轨迹)和[时间差规则](#时间差规则)。
+
+```cpp
+const auto &timing_config = std::get<tailgating::PassageTimingConfig>(
+    config.tailgating_regions.at("gate_b"));
+tailgating::PassageTiming passage_timing(timing_config, nullptr, "gate_b");
+```
+
+| 主要方法 | 使用场景及返回值 |
+| --- | --- |
+| `enabled()` | 检查是否配置观测区，返回 `bool`。 |
+| `detect_tracked_frame(image_size, track_boxes, frame_number, timestamp_seconds)` | 使用当前跟踪帧更新通行会话、过线时间及告警，返回 `std::optional<PassageTimingResult>`。 |
+| `draw_occupancy(image, result, label_y = 0)` | 按当前告警状态绘制观测区、通行轴、参考线及右上角状态标签，调用是可选的。 |
+
+观测区为空时，检测方法返回 `std::nullopt`。尺寸或时间戳无效、时间戳未严格递增时，会抛出 `std::invalid_argument`。将 `time_detection.enabled` 设为 `false` 后仍可取得人数和 Track ID 并绘制几何信息。
+
+时间差检测需要相邻有效观测，因此应在每次成功取帧后、YOLO 推理前采集时间戳。与 demo 一致，可使用 `std::chrono::steady_clock` 计算相对于当前视频流起始时刻的秒数。
+
+```cpp
+// 在视频流初始化时执行一次。
+using FrameClock = std::chrono::steady_clock;
+const auto stream_start = FrameClock::now();
+auto frame_timestamp = stream_start;
+
+// 每次成功取帧后、推理前执行。
+frame_timestamp = std::max(FrameClock::now(), frame_timestamp + FrameClock::duration{1});
+const double timestamp_seconds =
+    std::chrono::duration<double>(frame_timestamp - stream_start).count();
+```
+
+`PassageTimingResult` 的主要成员及方法如下。
+
+| 成员或方法 | 含义 |
+| --- | --- |
+| `people_count` | 当前帧观测区内已确认的人数。 |
+| `track_ids` | 当前帧观测区内的 Track ID，升序且无重复。 |
+| `active_alarm_track_ids` | 持续告警所涉及的人员 ID，可能包含 `max_sample_gap` 内暂时丢失的轨迹。 |
+| `candidates` | 本帧首次命中的告警候选，每个候选包含前后会话 ID、前后 Track ID 以及命中的 `matches` 规则列表。 |
+| `is_alarm_active()` | 当前有新候选或此前候选仍存在持续告警人员时为 `true`。 |
+| `is_new_alarm()` | 本帧有首次命中的候选时为 `true`。 |
+
+在取得已确认的跟踪结果后调用检测方法，可从候选中直接取得告警的前后人员以及时间差。`match.previous_seconds` 和 `match.current_seconds` 分别是规则的两个参考事件时刻，`match.interval_seconds()` 返回后者减去前者，单位均为秒。
+
+```cpp
+if (const auto tracked_result = passage_timing.detect_tracked_frame(
+        frame.size(), track_boxes, frame_number, timestamp_seconds))
+{
+    const auto &result = *tracked_result;
+    std::cout << "People: " << result.people_count
+              << ", alarm active: " << result.is_alarm_active() << '\n';
+
+    if (result.is_new_alarm())
+    {
+        for (const auto &candidate : result.candidates)
+        {
+            std::cout << "Track IDs: " << candidate.previous_track_id
+                      << ", " << candidate.current_track_id << '\n';
+            for (const auto &match : candidate.matches)
+            {
+                std::cout << match.rule_name << ": "
+                          << match.interval_seconds() << " s\n";
+            }
+        }
+    }
+    if (draw)
+    {
+        passage_timing.draw_occupancy(frame, result);
+    }
+}
+```
+
+### 多区域统一调用（RegionDetectors）
+
+如果多个安检区域已经通过 `metadata.json` 配置，使用 `RegionDetectors` 可以自动为每个区域创建相应的检测器，并统一处理结果。它依照每个区域的 `method` 选择检测算法。
+
+```cpp
+// 在视频流初始化时执行一次。
+tailgating::RegionDetectors detectors(config.tailgating_regions, nullptr);
+
+// 在每次取得当前帧的跟踪结果后执行。
+const auto results = detectors.detect_tracked_frame(
+    frame.size(), track_boxes, frame_number, timestamp_seconds);
+
+for (const auto &[region_id, region_result] : results)
+{
+    std::visit([&](const auto &result) {
+        std::cout << region_id << ": " << result.people_count
+                  << ", alarm active: " << result.is_alarm_active() << '\n';
+        if (result.is_new_alarm())
+        {
+            // 以 region_id 为区域标识上报新告警。
+        }
+    }, region_result);
+}
+if (draw)
+{
+    detectors.draw(frame, results);
+}
+```
+
+`RegionResults` 是 `std::map<std::string, std::variant<OccupancyResult, PassageTimingResult>>`。可通过 `std::visit` 统一使用 `people_count`、`track_ids`、`is_alarm_active()` 和 `is_new_alarm()`；如需时间差候选详情，可使用 `std::get_if<tailgating::PassageTimingResult>(&region_result)` 取得对应结果。对于单张图片，使用 `detectors.detect(image.size(), detect_boxes)`；对于普通视频，使用 `detectors.detect(frame.size(), detect_boxes, frame_number)`。这两个入口只处理已配置的区域人数检测器。
+
 ## 模型配置
 
 本节末尾附有[完整的 metadata.json](#完整的-metadatajson)，可直接复制使用。[仓库配置文件](models/metadata.json)
@@ -149,29 +359,7 @@ Set-Location out/build/x64-release
 
 每个区域分别统计人数、保存通行会话和去重。两个区域重叠时，同一个 Track ID 可以分别参与两个区域的检测。日志及画面标签使用区域标识，画面上建议使用 `gate_a` 这样的 ASCII 标识。
 
-在 C++ 跟踪入口中，两种检测器可通过同样的参数形式创建和调用。日志流和区域标识在构造时设置，后续由实例用于日志与绘制。
-
-```cpp
-tailgating::RoiOccupancy occupancy(roi_config, log, region_id);
-tailgating::PassageTiming passage_timing(timing_config, log, region_id);
-
-const auto detect_and_draw = [&](auto &detector, int label_y) {
-    if (auto result = detector.detect_tracked_frame(image.size(), track_boxes,
-                                                     frame_number, timestamp_seconds))
-    {
-        detector.draw_occupancy(image, *result, label_y);
-        if (result->is_new_alarm())
-        {
-            // 上报该区域的新告警。
-        }
-    }
-};
-
-detect_and_draw(occupancy, 0);
-detect_and_draw(passage_timing, 32);
-```
-
-两种检测器通过 `enabled()` 查询是否配置了区域。跟踪接口返回可选结果，帧号用于日志，时间戳用于通行事件时间差。区域人数检测也支持仅传帧号的调用。通行时间差检测通过四参数接口处理每一帧，原先仅传时间戳的调用需补充帧号并检查可选结果。图片和普通视频使用区域人数检测。
+在业务程序中可直接创建检测器，或使用 `RegionDetectors` 统一调用配置中的多个区域。方法签名、检测结果和完整调用示例见 [C++ 尾随检测接口](#c-尾随检测接口)。
 
 旧版单区域配置 `tailgating.method` 仍可运行，区域标识为 `default`。迁移时可将原 `tailgating` 对象的内容整体移入 `tailgating.<区域标识>`。
 
