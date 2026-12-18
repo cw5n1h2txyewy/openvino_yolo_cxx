@@ -1,5 +1,6 @@
 #include "tailgating/region_config_json.hpp"
 
+#include <optional>
 #include <stdexcept>
 #include <utility>
 #include <opencv2/imgproc.hpp>
@@ -41,11 +42,23 @@ namespace tailgating
             return {std::move(vertices), read_box_anchor(config)};
         }
 
-        RegionConfigs::mapped_type read_region(const nlohmann::json &region, const std::string &path)
+        std::optional<RegionConfigs::mapped_type> read_region(const nlohmann::json &region, const std::string &path)
         {
             if (!region.is_object())
             {
                 throw std::invalid_argument(path + " must be a configuration object");
+            }
+            if (const auto enabled = region.find("enabled"); enabled != region.end())
+            {
+                if (!enabled->is_boolean())
+                {
+                    throw std::invalid_argument(path + ".enabled must be a boolean");
+                }
+                if (!enabled->get<bool>())
+                {
+                    // 禁用区域无需读取方法参数，也不会参与后续检测器构造。
+                    return std::nullopt;
+                }
             }
             const auto method_field = region.find("method");
             if (method_field == region.end() || !method_field->is_string())
@@ -85,28 +98,36 @@ namespace tailgating
             throw std::invalid_argument("tailgating must be an object");
         }
 
+        RegionConfigs regions;
         // 旧格式的 method 是字段，多区域格式的每一项都是区域对象。
         if (const auto method = config.find("method"); method != config.end() && !method->is_object())
         {
             for (auto field = config.begin(); field != config.end(); ++field)
             {
                 const auto &key = field.key();
-                if (key != "method" && key != RoiOccupancy::method_name && key != PassageTiming::method_name)
+                if (key != "method" && key != "enabled" &&
+                    key != RoiOccupancy::method_name && key != PassageTiming::method_name)
                 {
                     throw std::invalid_argument("tailgating cannot mix legacy method and named regions");
                 }
             }
-            return {{"default", read_region(config, "tailgating")}};
+            if (auto settings = read_region(config, "tailgating"))
+            {
+                regions.emplace("default", std::move(*settings));
+            }
+            return regions;
         }
 
-        RegionConfigs regions;
         for (const auto &[id, region] : config.items())
         {
             if (id.empty())
             {
                 throw std::invalid_argument("tailgating region identifiers must be nonempty");
             }
-            regions.emplace(id, read_region(region, "tailgating." + id));
+            if (auto settings = read_region(region, "tailgating." + id))
+            {
+                regions.emplace(id, std::move(*settings));
+            }
         }
         return regions;
     }

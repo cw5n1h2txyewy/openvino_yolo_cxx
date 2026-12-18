@@ -635,7 +635,7 @@ namespace
                   << "                         filter_boxes requires a single image file\n"
                   << "  --multi-class-tracking  Use one tracker per class (track_video only)\n"
                   << "  --line-detection      Enable line-crossing counts (track_video only)\n"
-                  << "  --tailgating          Enable configured security regions (passage_timing regions require track_video)\n"
+                  << "  --tailgating          Run enabled security regions (passage_timing regions require track_video)\n"
                   << "  --no-gui              Skip display windows and key waits\n"
                   << "  --help, -h            Show this help\n";
     }
@@ -804,7 +804,7 @@ namespace
         }
         else if (config.tailgating_regions.empty())
         {
-            throw std::invalid_argument("--tailgating requires at least one valid region in " + options.model_config_path);
+            throw std::invalid_argument("--tailgating requires at least one valid, enabled region in " + options.model_config_path);
         }
         else if (mode != "track_video")
         {

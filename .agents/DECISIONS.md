@@ -117,3 +117,13 @@
 - 复用 Observation 的生命周期而非历史会话保留时长。保持 `is_new_alarm()`、候选内容、一次性上报和会话对去重语义。区域轮廓和标签按持续告警状态绘制。
 
 依据见 [时间差接口](../src/tailgating/passage_timing.hpp)、[实现](../src/tailgating/passage_timing.cpp) 及 [README](../README.md#通行事件时间差)。
+
+## DEC-014 · 2026-12-18 · 通过区域级 enabled 过滤检测器配置
+
+状态：已采纳。
+
+- 在 `tailgating.<区域标识>` 增加布尔 `enabled`，缺省 true 以兼容已有配置。false 时直接跳过方法及参数解析，包括缺失或无效的方法字段。非布尔值报告准确的区域路径。
+- `RegionConfigs` 保持原映射类型，只保存启用区域，`RegionDetectors` 自然仅初始化有效项。旧单区域配置也支持布尔启停。
+- 区域级开关控制整个检测器；`passage_timing.time_detection.enabled` 只控制时间差规则。全局 `--tailgating` 保持至少一个有效且启用区域的要求，全禁用时可省略该选项进行普通检测。
+
+依据见 [区域配置解析](../src/tailgating/region_config.cpp)、[metadata.json](../models/metadata.json) 和 [README](../README.md#尾随方法选择)。

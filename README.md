@@ -81,7 +81,7 @@ Set-Location out/build/x64-release
 
 ### 尾随检测
 
-用 `--tailgating` 启用模型配置中的安检区域。每个区域通过自己的 `method` 选择检测方法。示例中 `gate_a` 按区域人数检测，`gate_b` 按通行时间差检测。使用 `track_video` 可以在同一个输出视频中查看所有区域的结果。
+用 `--tailgating` 运行模型配置中已启用的安检区域。每个区域通过自己的 `enabled` 控制是否参与检测，通过 `method` 选择检测方法。示例中 `gate_a` 按区域人数检测，`gate_b` 按通行时间差检测。使用 `track_video` 可以在同一个输出视频中查看所有已启用区域的结果。
 
 | 方法 | 运行模式 | 判定依据 |
 | --- | --- | --- |
@@ -134,7 +134,7 @@ Set-Location out/build/x64-release
 const auto config = Global::read_config("../../../models/metadata.json");
 ```
 
-直接构造单个检测器时须选择与区域 `method` 一致的配置类型。多区域或可能切换检测方法的场景可以直接使用下文的 `RegionDetectors`。
+直接构造单个检测器时须选择与区域 `method` 一致的配置类型，并确认区域已启用。禁用区域不会出现在 `config.tailgating_regions` 中，可先使用 `find(region_id)` 判断区域是否存在。多区域或可能切换检测方法的场景可以直接使用下文的 `RegionDetectors`。
 
 ### 区域人数检测（RoiOccupancy）
 
@@ -397,7 +397,17 @@ if (draw)
 
 ### 尾随方法选择
 
-`tailgating` 下的每个键都是一个区域标识，例如 `gate_a`。对于每个区域，填写 `method` 和相应的同名配置对象，方法可选 `roi_occupancy` 或 `passage_timing`。新增区域时，在 `tailgating` 下增加一个键即可。`--tailgating` 要求至少一个有效区域。[示例配置](models/metadata.json)
+`tailgating` 下的每个键都是一个区域标识，例如 `gate_a`。新增区域时，在 `tailgating` 下增加一个键即可。[示例配置](models/metadata.json)
+
+| `tailgating.<区域标识>` 下的字段 | 作用 |
+| --- | --- |
+| `enabled` | 是否启用该安检区域，布尔值，默认 `true`。设为 `false` 时，跳过该区域的方法配置解析和检测器初始化，该区域不参与检测、告警或绘制。 |
+| `method` | 区域使用的检测方法，支持 `roi_occupancy` 和 `passage_timing`。启用区域时必填。 |
+| `roi_occupancy` / `passage_timing` | 与 `method` 对应的方法配置对象，启用区域时须提供所选方法的参数。禁用区域可以保留或省略方法和参数。 |
+
+例如，将 `tailgating.gate_b.enabled` 设为 `false` 可以暂时关闭 `gate_b`，保留该区域原有的方法和参数。`Global::read_config()` 返回的 `tailgating_regions` 只包含启用的区域，因此 `RegionDetectors` 只会初始化这些检测器。命令行使用 `--tailgating` 时须至少有一个有效且启用的区域；若所有区域均禁用，可省略该命令行选项运行普通目标检测或跟踪。
+
+区域级 `enabled` 控制整个区域的初始化。`passage_timing.time_detection.enabled` 则控制时间差候选的生成，设为 `false` 时仍会初始化已启用的区域并显示人数及参考线。
 
 每个区域分别统计人数、保存通行会话和去重。两个区域重叠时，同一个 Track ID 可以分别参与两个区域的检测。日志及画面标签使用区域标识，画面上建议使用 `gate_a` 这样的 ASCII 标识。
 
@@ -668,6 +678,7 @@ if (draw)
     },
     "tailgating": {
         "gate_a": {
+            "enabled": true,
             "method": "roi_occupancy",
             "roi_occupancy": {
                 "anchor": "center",
@@ -722,6 +733,7 @@ if (draw)
             }
         },
         "gate_b": {
+            "enabled": true,
             "method": "passage_timing",
             "roi_occupancy": {
                 "anchor": "center",

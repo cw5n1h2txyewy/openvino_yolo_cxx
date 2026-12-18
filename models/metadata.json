@@ -108,6 +108,7 @@
     },
     "tailgating": {
         "gate_a": {
+            "enabled": true,
             "method": "roi_occupancy",
             "roi_occupancy": {
                 "anchor": "center",
@@ -162,6 +163,7 @@
             }
         },
         "gate_b": {
+            "enabled": true,
             "method": "passage_timing",
             "roi_occupancy": {
                 "anchor": "center",

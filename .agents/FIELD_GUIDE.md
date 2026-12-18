@@ -95,3 +95,10 @@
 - 对出区才命中的规则，候选帧即使无人仍应显示告警。重新进入的旧 Track ID 需重新命中对应会话才有持续状态。
 
 依据见 [时间差接口](../src/tailgating/passage_timing.hpp) 与 [REV-019](REVIEW.md)。
+
+## FG-013 · 2026-12-18 · 区域开关的解析与验证
+
+- `read_region_configs` 在校验区域对象和布尔开关后、读取方法之前过滤禁用区域；用无效或缺失的方法参数验证禁用分支确实跳过解析。
+- 测试区域独立启用时，检查区域结果映射、画面像素和输出后缀，确认禁用方法不会影响 CLI 模式选择和绘制。直接通过 `tailgating_regions.at(id)` 构造前须确保该区域已启用。
+
+依据见 [区域配置解析](../src/tailgating/region_config.cpp) 和 [REV-021](REVIEW.md)。
