@@ -52,6 +52,8 @@ Set-Location out/build/x64-release
 
 所有模式都可用 `--no-gui` 跳过窗口和按键等待，图片、视频和终端输出仍会生成。默认开启窗口，图片和几何演示需在窗口中按键继续，视频可按 Esc 提前结束。
 
+`predict_video` 和 `track_video` 在每次成功读取一帧后输出 `Frame: 1`、`Frame: 2` 等帧号，并在视频左上角绘制相同的编号。帧号从 1 开始，每个输入视频独立计数，与尾随告警日志中的帧号一致。启用过线计数时，进出人数显示在帧号下方；视频的右上角区域状态标签向下调整以避免重叠。使用 `--no-gui` 时帧号仍写入输出视频及日志。
+
 | 模式 | 输出和参数 |
 | --- | --- |
 | `predict_image` | 输出 `<输入文件名>--predict.jpg`。 |
@@ -347,6 +349,8 @@ if (draw)
 ```
 
 `RegionResults` 是 `std::map<std::string, std::variant<OccupancyResult, PassageTimingResult>>`。可通过 `std::visit` 统一使用 `people_count`、`track_ids`、`is_alarm_active()` 和 `is_new_alarm()`；如需时间差候选详情，可使用 `std::get_if<tailgating::PassageTimingResult>(&region_result)` 取得对应结果。对于单张图片，使用 `detectors.detect(image.size(), detect_boxes)`；对于普通视频，使用 `detectors.detect(frame.size(), detect_boxes, frame_number)`。这两个入口只处理已配置的区域人数检测器。
+
+`detectors.draw(frame, results, label_y)` 的可选参数 `label_y` 指定首个区域状态标签距顶部的像素偏移，默认 `0`，后续区域标签依次增加 32 像素。可用于为帧号或其他调试信息预留显示空间。
 
 ## 模型配置
 

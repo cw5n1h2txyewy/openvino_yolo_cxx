@@ -53,10 +53,12 @@ namespace tailgating
          * @brief 按区域绘制几何轮廓和本帧结果。
          * @param[in,out] frame 待绘制图像。
          * @param[in] results 本实例为该帧返回的区域结果。
+         * @param[in] label_y 右上角首个区域标签距顶部的像素偏移，默认为 0。
          */
         void draw(
             cv::Mat &frame,
-            const RegionResults &results) const;
+            const RegionResults &results,
+            int label_y = 0) const;
 
     private:
         std::map<std::string, std::variant<RoiOccupancy, PassageTiming>> detectors_;

@@ -81,10 +81,10 @@ namespace tailgating
 
     void RegionDetectors::draw(
         cv::Mat &frame,
-        const RegionResults &results) const
+        const RegionResults &results,
+        int label_y) const
     {
         constexpr int label_spacing = 32;
-        int label_y = 0;
         for (const auto &[id, result] : results)
         {
             const auto &detector = this->detectors_.at(id);

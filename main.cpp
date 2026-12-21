@@ -12,6 +12,7 @@
 #include "ByteTrack/BYTETracker.h"
 #include "tailgating/region_detectors.hpp"
 #include "utils/functions.hpp"
+#include "utils/image_drawing.hpp"
 #include "utils/point_polygon_test.hpp"
 #include "utils/cv_math.hpp"
 #include "global_vars.hpp"
@@ -166,6 +167,10 @@ int predict_video(
             break; // 视频结束
         }
 
+        const int frame_number = frame_count + 1;
+        const std::string frame_label = "Frame: " + std::to_string(frame_number);
+        std::cout << frame_label << std::endl;
+
         // 进行目标检测
         auto detect_boxes = inference.infer(frame, config.detect_config.conf_threshold, config.detect_config.nms_threshold);
         std::cout << "detect_boxes size: " << detect_boxes.size() << std::endl;
@@ -180,8 +185,9 @@ int predict_video(
         detect_utils::draw_detected_object(frame, detect_boxes);
 
         // 检测尾随
-        const auto regions = tailgating_regions.detect(frame.size(), detect_boxes, frame_count + 1);
-        tailgating_regions.draw(frame, regions);
+        const auto regions = tailgating_regions.detect(frame.size(), detect_boxes, frame_number);
+        tailgating_regions.draw(frame, regions, 32);
+        detect_utils::draw_geometry_label(frame, frame_label, cv::Point(10, 30), cv::Scalar(255, 255, 255), 0.8, 2, 5);
 
         // 将处理后的帧写入输出视频文件
         writer.write(frame);
@@ -337,6 +343,10 @@ int track_video(
         }
         // 所有区域共用同一取帧时间，同一时钟刻度内取得的帧也有递增的时间戳。
         frame_timestamp = std::max(FrameClock::now(), frame_timestamp + FrameClock::duration{1});
+
+        const int frame_number = frame_count + 1;
+        const std::string frame_label = "Frame: " + std::to_string(frame_number);
+        std::cout << frame_label << std::endl;
 
         // 进行目标检测
         auto detect_boxes = inference.infer(frame, config.detect_config.conf_threshold, config.detect_config.nms_threshold);
@@ -566,17 +576,18 @@ int track_video(
 
         // 检测尾随
         const double seconds = std::chrono::duration<double>(frame_timestamp - stream_start).count();
-        const auto regions = tailgating_regions.detect_tracked_frame(frame.size(), track_boxes, frame_count + 1, seconds);
-        tailgating_regions.draw(frame, regions);
+        const auto regions = tailgating_regions.detect_tracked_frame(frame.size(), track_boxes, frame_number, seconds);
+        tailgating_regions.draw(frame, regions, enable_line_detection ? 96 : 32);
 
         if (enable_line_detection)
         {
             // 绘制检测线
             cv::line(frame, detect_points[0], detect_points[1], {0, 0, 255}, 2, cv::LINE_AA);
 
-            cv::putText(frame, "in_number: " + std::to_string(in_number), cv::Point(10, 30), cv::FONT_HERSHEY_SIMPLEX, 1, {0, 69, 255}, 2);
-            cv::putText(frame, "out_number: " + std::to_string(out_number), cv::Point(10, 60), cv::FONT_HERSHEY_SIMPLEX, 1, {0, 69, 255}, 2);
+            cv::putText(frame, "in_number: " + std::to_string(in_number), cv::Point(10, 60), cv::FONT_HERSHEY_SIMPLEX, 1, {0, 69, 255}, 2);
+            cv::putText(frame, "out_number: " + std::to_string(out_number), cv::Point(10, 90), cv::FONT_HERSHEY_SIMPLEX, 1, {0, 69, 255}, 2);
         }
+        detect_utils::draw_geometry_label(frame, frame_label, cv::Point(10, 30), cv::Scalar(255, 255, 255), 0.8, 2, 5);
 
         // 将处理后的帧写入输出视频文件
         writer.write(frame);
