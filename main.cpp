@@ -27,6 +27,23 @@ struct DetectResult
     bool is_crossed = false;
 };
 
+namespace
+{
+    /// 执行一次 YOLO 检测，并输出包含预处理、推理及后处理的耗时（毫秒）。
+    std::vector<Global::YoloDetectBox> infer_with_timing(
+        yolo::OpenvinoYolo11DetInference &inference,
+        cv::Mat &image,
+        const Global::DetectConfig &config)
+    {
+        const auto start = std::chrono::steady_clock::now();
+        auto boxes = inference.infer(image, config.conf_threshold, config.nms_threshold);
+        const auto elapsed_ms = std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - start).count();
+        std::cout << "YOLO detection time: " << elapsed_ms << " ms" << std::endl;
+        return boxes;
+    }
+}
+
 int predict_image(
     const Global::GereralConfig &config,
     const std::string &image_path,
@@ -59,7 +76,7 @@ int predict_image(
         config.detect_config.classes};
 
     // Run inference on the input image
-    auto detect_boxes = inference.infer(image, config.detect_config.conf_threshold, config.detect_config.nms_threshold);
+    auto detect_boxes = infer_with_timing(inference, image, config.detect_config);
     std::cout << "detect_boxes num = " << detect_boxes.size() << std::endl;
     std::cout << "detect_boxes:" << std::endl;
     for (const auto &detect_box : detect_boxes)
@@ -172,7 +189,7 @@ int predict_video(
         std::cout << frame_label << std::endl;
 
         // 进行目标检测
-        auto detect_boxes = inference.infer(frame, config.detect_config.conf_threshold, config.detect_config.nms_threshold);
+        auto detect_boxes = infer_with_timing(inference, frame, config.detect_config);
         std::cout << "detect_boxes size: " << detect_boxes.size() << std::endl;
 
         // 记录帧ID
@@ -349,7 +366,7 @@ int track_video(
         std::cout << frame_label << std::endl;
 
         // 进行目标检测
-        auto detect_boxes = inference.infer(frame, config.detect_config.conf_threshold, config.detect_config.nms_threshold);
+        auto detect_boxes = infer_with_timing(inference, frame, config.detect_config);
         std::cout << "detect_boxes size: " << detect_boxes.size() << std::endl;
 
         // 记录帧ID
