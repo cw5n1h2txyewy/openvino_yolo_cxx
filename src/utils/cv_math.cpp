@@ -1,4 +1,5 @@
 #include <opencv2/opencv.hpp>
+#include "demo_display.hpp"
 #include <algorithm>
 #include <cmath>
 #include <iostream>
@@ -287,11 +288,7 @@ namespace detect_utils
         cv::imwrite("test_segments_intersect.jpg", test_img);
         std::cout << "Saved test_segments_intersect.jpg" << std::endl;
 
-        if (show_windows)
-        {
-            cv::imshow("test_segments_intersect", test_img);
-            cv::waitKey(0);
-        }
+        demo::show_image("test_segments_intersect", test_img, show_windows);
 
         std::cout << "===================== test_calc_polygons_iou =====================" << std::endl
                   << std::endl;
@@ -421,11 +418,7 @@ namespace detect_utils
         cv::imwrite("test_calc_segment_angle.jpg", test_img);
         std::cout << "Saved test_calc_segment_angle.jpg" << std::endl;
 
-        if (show_windows)
-        {
-            cv::imshow("test_calc_segment_angle", test_img);
-            cv::waitKey(0);
-        }
+        demo::show_image("test_calc_segment_angle", test_img, show_windows);
 
         std::cout << "===================== test_calc_segment_angle =========" << std::endl
                   << std::endl;
@@ -571,11 +564,7 @@ namespace detect_utils
         cv::imwrite("test_calc_rotated_point.jpg", test_img);
         std::cout << "Saved test_calc_rotated_point.jpg" << std::endl;
 
-        if (show_windows)
-        {
-            cv::imshow("test_calc_rotated_point", test_img);
-            cv::waitKey(0);
-        }
+        demo::show_image("test_calc_rotated_point", test_img, show_windows);
 
         std::cout << "===================== test_calc_rotated_point =====================" << std::endl
                   << std::endl;
@@ -820,11 +809,7 @@ namespace detect_utils
         cv::imwrite("test_calc_perpendicular_line.jpg", test_img);
         std::cout << "Saved test_calc_perpendicular_line.jpg" << std::endl;
 
-        if (show_windows)
-        {
-            cv::imshow("test_calc_perpendicular_line", test_img);
-            cv::waitKey(0);
-        }
+        demo::show_image("test_calc_perpendicular_line", test_img, show_windows);
 
         std::cout << "===================== test_calc_perpendicular_line =====================" << std::endl
                   << std::endl;

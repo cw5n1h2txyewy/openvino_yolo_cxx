@@ -8,7 +8,8 @@
 #include <filesystem>
 #include <vector>
 #include <opencv2/opencv.hpp>
-#include "yolo/openvino_yolo11_det_inference.hpp"
+#include "yolo/demo_backend.hpp"
+#include "utils/demo_display.hpp"
 #include "ByteTrack/BYTETracker.h"
 #include "tailgating/region_detectors.hpp"
 #include "utils/functions.hpp"
@@ -31,12 +32,12 @@ namespace
 {
     /// 执行一次 YOLO 检测，并输出包含预处理、推理及后处理的耗时（毫秒）。
     std::vector<Global::YoloDetectBox> infer_with_timing(
-        yolo::OpenvinoYolo11DetInference &inference,
+        demo::Inference &inference,
         cv::Mat &image,
         const Global::DetectConfig &config)
     {
         const auto start = std::chrono::steady_clock::now();
-        auto boxes = inference.infer(image, config.conf_threshold, config.nms_threshold);
+        auto boxes = demo::infer(inference, image, config);
         const auto elapsed_ms = std::chrono::duration<double, std::milli>(
             std::chrono::steady_clock::now() - start).count();
         std::cout << "YOLO detection time: " << elapsed_ms << " ms" << std::endl;
@@ -66,14 +67,9 @@ int predict_image(
         return -1;
     }
     std::cout << "image size: " << image.size() << std::endl;
-    // cv::imshow("image", image);
-    // cv::waitKey(0);
 
     // Initialize the YOLO inference with the specified model and parameters
-    yolo::OpenvinoYolo11DetInference inference = {
-        config.detect_config.model_path,
-        config.detect_config.model_input_shape,
-        config.detect_config.classes};
+    auto inference = demo::make_inference(config.detect_config);
 
     // Run inference on the input image
     auto detect_boxes = infer_with_timing(inference, image, config.detect_config);
@@ -123,11 +119,7 @@ int predict_image(
     }
     std::cout << "Image processing complete. Output saved to: " << output_path << std::endl;
 
-    if (show_windows)
-    {
-        cv::imshow("draw_image", draw_image);
-        cv::waitKey(0);
-    }
+    demo::show_image("draw_image", draw_image, show_windows);
 
     return 0;
 }
@@ -145,13 +137,10 @@ int predict_video(
     std::cout << "save predict video to " << output_path << std::endl;
 
     // 1. 初始化 YOLO 推理
-    yolo::OpenvinoYolo11DetInference inference = {
-        config.detect_config.model_path,
-        config.detect_config.model_input_shape,
-        config.detect_config.classes};
+    auto inference = demo::make_inference(config.detect_config);
 
     // 2. 打开输入视频
-    cv::VideoCapture cap(video_path);
+    auto cap = demo::open_video(video_path);
     if (!cap.isOpened())
     {
         std::cout << "Error: Could not open video file: " << video_path << std::endl;
@@ -164,8 +153,7 @@ int predict_video(
     double fps = cap.get(cv::CAP_PROP_FPS);
 
     // 3. 初始化 VideoWriter (写入视频文件)
-    // 这里使用 mp4v 编码器生成 .mp4 格式的视频
-    cv::VideoWriter writer(output_path, cv::VideoWriter::fourcc('m', 'p', '4', 'v'), fps, cv::Size(frame_width, frame_height));
+    auto writer = demo::open_video_writer(output_path, fps, cv::Size(frame_width, frame_height));
     if (!writer.isOpened())
     {
         std::cout << "Error: Could not open VideoWriter for: " << output_path << std::endl;
@@ -209,14 +197,10 @@ int predict_video(
         // 将处理后的帧写入输出视频文件
         writer.write(frame);
 
-        if (show_windows)
+        if (demo::show_video_frame("Video Inference", frame, show_windows))
         {
-            cv::imshow("Video Inference", frame);
-            if (cv::waitKey(1) == 27)
-            {
-                std::cout << "Video processing interrupted by user." << std::endl;
-                break;
-            }
+            std::cout << "Video processing interrupted by user." << std::endl;
+            break;
         }
 
         frame_count++;
@@ -229,10 +213,7 @@ int predict_video(
     // 5. 释放资源
     cap.release();
     writer.release();
-    if (show_windows)
-    {
-        cv::destroyAllWindows();
-    }
+    demo::close_windows(show_windows);
 
     std::cout << "Video processing complete. Output saved to: " << output_path << std::endl;
     return 0;
@@ -259,10 +240,7 @@ int track_video(
     size_t detect_box_max_history_len = 30;
 
     // 1. 初始化 YOLO 推理
-    yolo::OpenvinoYolo11DetInference inference = {
-        config.detect_config.model_path,
-        config.detect_config.model_input_shape,
-        config.detect_config.classes};
+    auto inference = demo::make_inference(config.detect_config);
 
     // BYTETracker 参数解释
     // max_time_lost 死亡倒计时，目标丢失（未匹配到检测框）后，在内存中保留等待重新出现的总帧数
@@ -323,7 +301,7 @@ int track_video(
     int out_number = 0;
 
     // 4. 打开输入视频
-    cv::VideoCapture cap(video_path);
+    auto cap = demo::open_video(video_path);
     if (!cap.isOpened())
     {
         std::cout << "Error: Could not open video file: " << video_path << std::endl;
@@ -336,8 +314,7 @@ int track_video(
     double fps = cap.get(cv::CAP_PROP_FPS);
 
     // 4. 初始化 VideoWriter (写入视频文件)
-    // 这里使用 mp4v 编码器生成 .mp4 格式的视频
-    cv::VideoWriter writer(output_path, cv::VideoWriter::fourcc('m', 'p', '4', 'v'), fps, cv::Size(frame_width, frame_height));
+    auto writer = demo::open_video_writer(output_path, fps, cv::Size(frame_width, frame_height));
     if (!writer.isOpened())
     {
         std::cout << "Error: Could not open VideoWriter for: " << output_path << std::endl;
@@ -373,6 +350,18 @@ int track_video(
         for (auto &box : detect_boxes)
         {
             box.frame_id = frame_count;
+        }
+
+        if (config.filter_person_on_bicycle_config.enable)
+        {
+            detect_boxes = detect_utils::filter_target_on_ref(
+                detect_boxes,
+                config.filter_person_on_bicycle_config.target_id,
+                config.filter_person_on_bicycle_config.ref_id,
+                config.filter_person_on_bicycle_config.threshold,
+                config.filter_person_on_bicycle_config.use_ioa
+            );
+            std::cout << "after filter_target_on_ref detect boxes size: " << detect_boxes.size() << std::endl;
         }
 
         // 追踪
@@ -609,14 +598,10 @@ int track_video(
         // 将处理后的帧写入输出视频文件
         writer.write(frame);
 
-        if (show_windows)
+        if (demo::show_video_frame("Video Inference", frame, show_windows))
         {
-            cv::imshow("Video Inference", frame);
-            if (cv::waitKey(1) == 27)
-            {
-                std::cout << "Video processing interrupted by user." << std::endl;
-                break;
-            }
+            std::cout << "Video processing interrupted by user." << std::endl;
+            break;
         }
 
         frame_count++;
@@ -631,10 +616,7 @@ int track_video(
     // 6. 释放资源
     cap.release();
     writer.release();
-    if (show_windows)
-    {
-        cv::destroyAllWindows();
-    }
+    demo::close_windows(show_windows);
 
     std::cout << "Video processing complete. Output saved to: " << output_path << std::endl;
     return 0;
@@ -648,7 +630,7 @@ namespace
         std::string model_config_path;
         std::string input_path;
         bool show_help = false;
-        bool show_windows = true;
+        bool show_windows = demo::gui_available;
         bool multi_class_tracking = false;
         bool line_detection = false;
         bool tailgating = false;
@@ -664,13 +646,46 @@ namespace
                   << "  --multi-class-tracking  Use one tracker per class (track_video only)\n"
                   << "  --line-detection      Enable line-crossing counts (track_video only)\n"
                   << "  --tailgating          Run enabled security regions (passage_timing regions require track_video)\n"
-                  << "  --no-gui              Skip display windows and key waits\n"
+                  << "  --no-gui              " << (demo::gui_available ? "Skip display windows and key waits" : "Accepted for compatibility (headless build)") << "\n"
                   << "  --help, -h            Show this help\n";
     }
 
     CliOptions parse_options(int argc, char *argv[])
     {
         CliOptions options;
+        if (argc > 1 && argv[1][0] != '-')
+        {
+            options.mode = argv[1];
+            if (options.mode == "cv_math" && argc == 2)
+            {
+                return options;
+            }
+            if (argc < 4 || argc > (options.mode == "track_video" ? 6 : 4))
+            {
+                throw std::invalid_argument("Invalid positional arguments; see --help");
+            }
+            options.model_config_path = argv[2];
+            options.input_path = argv[3];
+            if (argc > 4)
+            {
+                const std::string_view value = argv[4];
+                if (value != "0" && value != "1")
+                {
+                    throw std::invalid_argument("Multi-class tracking must be 0 or 1");
+                }
+                options.multi_class_tracking = value == "1";
+            }
+            if (argc > 5)
+            {
+                const std::string_view value = argv[5];
+                if (value != "0" && value != "1")
+                {
+                    throw std::invalid_argument("Line detection must be 0 or 1");
+                }
+                options.line_detection = value == "1";
+            }
+            return options;
+        }
         for (int i = 1; i < argc; ++i)
         {
             const std::string_view option = argv[i];
@@ -825,6 +840,10 @@ namespace
         if (config.detect_config.model_path.empty())
         {
             throw std::runtime_error("Missing model_path in configuration: " + options.model_config_path);
+        }
+        if (!fs::is_regular_file(config.detect_config.model_path))
+        {
+            throw std::runtime_error("Model file not found: " + config.detect_config.model_path);
         }
         if (!options.tailgating)
         {

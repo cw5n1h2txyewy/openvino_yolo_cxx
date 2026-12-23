@@ -1,17 +1,13 @@
-#include <string>
-#include <vector>
-#include <map>
+#include <algorithm>
+#include <cctype>
 #include <fstream>
+#include <iostream>
 #include <stdexcept>
-#include <opencv2/opencv.hpp>
-#include <nlohmann/json.hpp>
-#include "global_vars.hpp"
 #include "global_funcs.hpp"
 #include "tailgating/region_config_json.hpp"
 
 namespace Global
 {
-
     GereralConfig read_config(const std::string &config_path)
     {
         std::cout << "try read config from: " << config_path << std::endl;
@@ -117,6 +113,36 @@ namespace Global
                 }
             }
 
+            if (j.contains("filter_person_on_bicycle"))
+            {
+                auto t = j["filter_person_on_bicycle"];
+                if (t.contains("enable"))
+                {
+                    config.filter_person_on_bicycle_config.enable = t["enable"].get<bool>();
+                    std::cout << "filter_person_on_bicycle enable: " << config.filter_person_on_bicycle_config.enable << std::endl;
+                }
+                if (t.contains("target_id"))
+                {
+                    config.filter_person_on_bicycle_config.target_id = t["target_id"].get<int>();
+                    std::cout << "filter_person_on_bicycle target_id: " << config.filter_person_on_bicycle_config.target_id << std::endl;
+                }
+                if (t.contains("ref_id"))
+                {
+                    config.filter_person_on_bicycle_config.ref_id = t["ref_id"].get<int>();
+                    std::cout << "filter_person_on_bicycle ref_id: " << config.filter_person_on_bicycle_config.ref_id << std::endl;
+                }
+                if (t.contains("threshold"))
+                {
+                    config.filter_person_on_bicycle_config.threshold = t["threshold"].get<float>();
+                    std::cout << "filter_person_on_bicycle threshold: " << config.filter_person_on_bicycle_config.threshold << std::endl;
+                }
+                if (t.contains("use_ioa"))
+                {
+                    config.filter_person_on_bicycle_config.use_ioa = t["use_ioa"].get<bool>();
+                    std::cout << "filter_person_on_bicycle use_ioa: " << config.filter_person_on_bicycle_config.use_ioa << std::endl;
+                }
+            }
+
             if (const auto tailgating_config = j.find("tailgating"); tailgating_config != j.end())
             {
                 config.tailgating_regions = tailgating::read_region_configs(*tailgating_config);
@@ -130,8 +156,16 @@ namespace Global
         {
             std::cout << "read config from: " << config_path << " fail" << std::endl;
             std::cerr << e.what() << '\n';
-            return config;
+            throw;
         }
     }
 
+    // 判断文件名是否是图片格式 (使用 filesystem)
+    bool is_image_file(const std::filesystem::path &filepath)
+    {
+        std::string ext = filepath.extension().string();
+        // 将后缀统一转换为小写进行比较
+        std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+        return ext == ".jpg" || ext == ".jpeg" || ext == ".png" || ext == ".bmp";
+    }
 }

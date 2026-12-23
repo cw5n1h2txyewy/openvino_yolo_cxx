@@ -5,7 +5,6 @@
 #include <string>
 #include <vector>
 #include <map>
-#include <optional>
 #include <opencv2/opencv.hpp>
 #include "tailgating/region_config.hpp"
 
@@ -128,10 +127,20 @@ namespace Global
         int min_hits = 1;
     };
 
+    struct FilterPersonOnBicycleConfig
+    {
+        bool enable = false;
+        int target_id = 2;
+        int ref_id = 0;
+        float threshold = 0.7f;
+        bool use_ioa = true;
+    };
+
     struct GereralConfig
     {
         DetectConfig detect_config;
         TrackConfig track_config;
+        FilterPersonOnBicycleConfig filter_person_on_bicycle_config;
         tailgating::RegionConfigs tailgating_regions;
     };
 

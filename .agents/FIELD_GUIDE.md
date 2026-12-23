@@ -102,3 +102,17 @@
 - 测试区域独立启用时，检查区域结果映射、画面像素和输出后缀，确认禁用方法不会影响 CLI 模式选择和绘制。直接通过 `tailgating_regions.at(id)` 构造前须确保该区域已启用。
 
 依据见 [区域配置解析](../src/tailgating/region_config.cpp) 和 [REV-021](REVIEW.md)。
+
+## FG-014 · 2026-12-23 · 核对 OpenVINO 与 RKNN 公共源码
+
+- 将 OpenVINO 根目录 main.cpp 对照 RKNN cpp/main.cpp，将 src 中除 yolo/ 外的文件映射到 RKNN cpp 同名相对路径，逐文件比较 SHA-256。公共源码修改后同时同步两仓库。
+- 平台适配集中于各自 yolo/demo_backend.hpp；GUI 由共用 utils/demo_display.hpp 和 RKNN 构建宏控制。实际推理库、RKNN 图像缓冲区、硬件编解码及模型路径按平台维护。
+- RKNN 使用经过板端验证的 models/rv1126b/metadata-railway-station-tailgating.json，安装后位于 models/metadata-railway-station-tailgating.json，原始配置的绝对模型路径及 person 单类映射保留。
+
+## FG-015 · 2026-12-23 · 公共源码双向同步脚本
+
+- 在 OpenVINO 根目录执行 `uv run scripts/sync_shared.py check`，逐字节比较两个项目的公共 C/C++ 源码。默认 RKNN 仓库为同级目录，可用 `--openvino-dir` 和 `--rknn-dir` 指定路径。
+- 先以 `sync --from openvino --dry-run` 或 `sync --from rknn --dry-run` 预览，再按明确的源项目同步。目标项目独有文件默认保留，显式 `--delete` 才删除普通公共文件。
+- 脚本映射两个入口 main.cpp 及公共源码目录，排除 yolo 平台实现、CMake、模型及媒体资源。新增参加编译的实现文件仍需检查两个 CMake 源文件列表。
+
+依据见[同步脚本](../scripts/sync_shared.py)和[验证 REV-025](REVIEW.md)。

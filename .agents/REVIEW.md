@@ -188,3 +188,21 @@
 
 - `main.cpp` 的 `infer_with_timing` 使用单调时钟测量每次 YOLO `infer()` 的完整耗时，按毫秒输出，图片检测、普通视频和跟踪视频共用。
 - MSVC x64 Release 的 C++17、C++20 增量构建通过。C++17 CLI 在实际图片、两段 82 帧视频分别输出 1、82、82 条合法的毫秒耗时记录，三种模式正常退出。夹具及日志位于忽略的 `out/build/x64-release-cxx17`。
+
+## REV-024 · 2026-12-23 · OpenVINO 与 RKNN 公共代码同步回归
+
+- 两仓库 38 个公共源码文件 SHA-256 完全相同。OpenVINO C++17、C++20 Release 增量构建及 RV1126B 普通版、zero_copy 版交叉编译安装通过。
+- OpenVINO C++17 无 GUI 运行图片、普通视频、跟踪视频、几何、多边形筛选及错误配置回归。两个视频各 82 帧完整保存，启用原 RKNN 重叠筛选时每帧均调用筛选函数。无效模型配置退出 1。
+- RKNN 开发板同步版本的普通和 zero_copy 图片均触发 gate_a 人数告警。无 GUI 几何与旧位置参数筛选通过。取原告警视频 80 帧短片验证普通视频及单类跟踪，均第 44 帧告警，输出各 80 帧。
+- 板端历史实测模型配置与本地新配置逐字一致。校验 SHA-256 为 772eb93a2693d12c464711db8967e25eae1eba2efa9135975d10b0cb412a3582。
+- 两仓库 git diff --check 通过。OpenVINO 桌面窗口交互及 RV1126B 之外平台未实机复验。
+
+OpenVINO 夹具和日志位于忽略的 out/build/x64-release-cxx17/shared-sync-validation，RKNN 位于忽略的 build/shared-sync-validation。
+
+## REV-025 · 2026-12-23 · 公共源码同步脚本回归
+
+- 在两个真实仓库分别运行 check 和 dry-run，并执行两个方向的无差异同步，38 个公共文件保持逐字节一致。
+- Python 3.13 环境通过 Ruff 格式化及 lint、ty 静态类型检查和 12 项 pytest 测试。包括双向更新、新增文件、预览、选择性删除、保留平台代码、非法路径、大小写冲突及目录读取失败时拒绝删除。
+- 两个仓库 git diff --check 通过。本次维护工具未修改 C++ 逻辑。
+
+测试见 [tests/test_sync_shared.py](../tests/test_sync_shared.py)。

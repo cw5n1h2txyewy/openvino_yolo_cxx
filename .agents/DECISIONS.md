@@ -127,3 +127,14 @@
 - 区域级开关控制整个检测器；`passage_timing.time_detection.enabled` 只控制时间差规则。全局 `--tailgating` 保持至少一个有效且启用区域的要求，全禁用时可省略该选项进行普通检测。
 
 依据见 [区域配置解析](../src/tailgating/region_config.cpp)、[metadata.json](../models/metadata.json) 和 [README](../README.md#尾随方法选择)。
+
+## DEC-015 · 2026-12-23 · OpenVINO 与 RKNN 共用 CLI 和检测逻辑
+
+状态：已采纳。
+
+- 两仓库的主程序、配置、ByteTrack、尾随及工具源码逐字同步。两套平台实现各自提供 yolo/demo_backend.hpp，负责构造推理器、执行推理及打开视频输入输出。
+- 共用 utils/demo_display.hpp 根据编译宏 YOLO_DEMO_HEADLESS 控制窗口行为。RV1126B 保持标注文件输出，OpenVINO 保持默认窗口和 --no-gui 行为。
+- 两个 CLI 均兼容旧位置参数与新选项格式。RKNN 原有的 filter_person_on_bicycle 筛选同步到 OpenVINO，缺省关闭。无效模型配置统一传播异常并返回非零退出码。
+- RKNN 图像缓冲区转换移到 yolo/image_buffer.*，项目构建定义 YOLO_DEMO_RKNN，兼容原有 global_funcs.hpp 入口。
+
+依据见 [main.cpp](../main.cpp)、[平台实现](../src/yolo/demo_backend.hpp) 和 [REV-024](REVIEW.md)。

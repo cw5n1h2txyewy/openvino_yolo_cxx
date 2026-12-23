@@ -3,6 +3,7 @@
 #include <string>
 #include <stdexcept>
 #include <opencv2/opencv.hpp>
+#include "demo_display.hpp"
 #include "../global_vars.hpp"
 #include "point_polygon_test.hpp"
 
@@ -343,11 +344,7 @@ namespace detect_utils
         cv::imwrite("test_filter_boxes_by_polygon.jpg", test_img);
         std::cout << "Saved test_filter_boxes_by_polygon.jpg" << std::endl;
 
-        if (show_windows)
-        {
-            cv::imshow("YOLO Polygon Detection", test_img);
-            cv::waitKey(0);
-        }
+        demo::show_image("YOLO Polygon Detection", test_img, show_windows);
 
         std::cout << "===================== test_filter_boxes_by_polygon =====================" << std::endl
                   << std::endl;
@@ -384,11 +381,7 @@ namespace detect_utils
         cv::imwrite("test_calc_polygons_iou1.jpg", test_img);
         std::cout << "Saved test_calc_polygons_iou1.jpg" << std::endl;
 
-        if (show_windows)
-        {
-            cv::imshow("test_calc_polygons_iou", test_img);
-            cv::waitKey(0);
-        }
+        demo::show_image("test_calc_polygons_iou", test_img, show_windows);
 
         // 第2组
         test_img = cv::Mat::zeros(600, 800, CV_8UC3);
@@ -408,11 +401,7 @@ namespace detect_utils
         cv::imwrite("test_calc_polygons_iou2.jpg", test_img);
         std::cout << "Saved test_calc_polygons_iou2.jpg" << std::endl;
 
-        if (show_windows)
-        {
-            cv::imshow("test_calc_polygons_iou", test_img);
-            cv::waitKey(0);
-        }
+        demo::show_image("test_calc_polygons_iou", test_img, show_windows);
 
         // 第3组
         test_img = cv::Mat::zeros(600, 800, CV_8UC3);
@@ -432,11 +421,7 @@ namespace detect_utils
         cv::imwrite("test_calc_polygons_iou3.jpg", test_img);
         std::cout << "Saved test_calc_polygons_iou3.jpg" << std::endl;
 
-        if (show_windows)
-        {
-            cv::imshow("test_calc_polygons_iou", test_img);
-            cv::waitKey(0);
-        }
+        demo::show_image("test_calc_polygons_iou", test_img, show_windows);
 
         // 第4组
         test_img = cv::Mat::zeros(600, 800, CV_8UC3);
@@ -456,11 +441,7 @@ namespace detect_utils
         cv::imwrite("test_calc_polygons_iou4.jpg", test_img);
         std::cout << "Saved test_calc_polygons_iou4.jpg" << std::endl;
 
-        if (show_windows)
-        {
-            cv::imshow("test_calc_polygons_iou", test_img);
-            cv::waitKey(0);
-        }
+        demo::show_image("test_calc_polygons_iou", test_img, show_windows);
 
         std::cout << "===================== test_calc_polygons_iou =====================" << std::endl
                   << std::endl;

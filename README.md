@@ -100,6 +100,35 @@ Set-Location out/build/x64-release
 .\main.exe --mode track_video --tailgating --no-gui --model-config ..\..\..\models\metadata.json --input "..\..\..\videos\tailgating-detection\record_20261026_093804.mp4"
 ```
 
+## 与另一推理版本同步
+
+OpenVINO 与 RKNN 项目的 CLI（OpenVINO 的 `main.cpp`、RKNN 的 `cpp/main.cpp`）、配置读取、`ByteTrack/`、`tailgating/`、`utils/` 公共源码保持一致。平台推理与视频编解码由 [`yolo/demo_backend.hpp`](src/yolo/demo_backend.hpp) 提供。RKNN 构建定义 `YOLO_DEMO_HEADLESS`，窗口调用由共用的 `utils/demo_display.hpp` 控制；标注文件保存照常执行。
+
+使用 [公共代码同步脚本](scripts/sync_shared.py) 检查和双向同步两个项目。脚本需要 Python 3.12 或更新版本，使用标准库，无需安装其他依赖。默认 RKNN 仓库位于 OpenVINO 仓库的同级目录 `rknn_yolo11_standalone`。
+
+```sh
+# 检查（默认模式），逐字节比较公共源码
+uv run scripts/sync_shared.py check
+
+# 预览由 OpenVINO 向 RKNN 同步的改动
+uv run scripts/sync_shared.py sync --from openvino --dry-run
+
+# 执行同步
+uv run scripts/sync_shared.py sync --from openvino
+
+# 将 RKNN 的公共代码更新同步到 OpenVINO
+uv run scripts/sync_shared.py sync --from rknn
+
+# 明确允许删除目标项目中已从源项目移除的公共文件
+uv run scripts/sync_shared.py sync --from openvino --delete
+```
+
+可通过 `--openvino-dir` 和 `--rknn-dir` 指定其他项目目录（使用 `python scripts/sync_shared.py` 也可运行）。同步 `main.cpp` 和 `src/`、`cpp/` 中的 C/C++ 文件，对应路径自动映射，排除 `yolo/`、CMake、模型及媒体文件。新增公共文件自动复制，已有不同文件以 `--from` 指定的源项目为准。目标项目独有的公共文件默认保留并报告，`--delete` 才执行删除。新增参与编译的 C++ 文件仍需检查两个项目的 CMake 源文件列表。
+
+退出码 `0` 表示检查一致或同步完成，`1` 表示存在尚未同步的差异，`2` 表示参数、目录或文件操作错误。`--dry-run` 只预览同步方案，退出码 `0` 表示所有差异均可通过该方案处理。
+
+`track_video` 可选用顶层 `filter_person_on_bicycle` 配置，在 ByteTrack 前按目标框与参考框的重叠关系筛选。该配置默认关闭，参数为 `enable`、`target_id`、`ref_id`、`threshold` 和 `use_ioa`。配置读取失败时程序返回非零退出码。
+
 ## C++ 尾随检测接口
 
 两种检测器都支持 C++17，可以直接在业务程序中调用。检测器接收 YOLO 或 ByteTrack 的输出，调用检测方法即可取得结果，需要显示时再调用绘制方法。
