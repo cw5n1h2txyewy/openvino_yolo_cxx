@@ -4,6 +4,9 @@
 
 build
 out
+__pycache__/
+.pytest_cache/
+.ruff_cache/
 models/*
 !models/metadata.json
 !models/yolo11n.onnx
