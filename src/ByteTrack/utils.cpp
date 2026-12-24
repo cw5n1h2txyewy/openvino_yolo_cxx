@@ -11,12 +11,12 @@ namespace ByteTrack
         std::vector<STrack *> res;
         for (int i = 0; i < tlista.size(); i++)
         {
-            exists.insert(std::pair<std::uint64_t, int>(tlista[i]->track_id, 1));
+            exists.insert(std::pair<std::uint64_t, int>(tlista[i]->track_id_, 1));
             res.push_back(tlista[i]);
         }
         for (int i = 0; i < tlistb.size(); i++)
         {
-            std::uint64_t tid = tlistb[i].track_id;
+            std::uint64_t tid = tlistb[i].track_id_;
             if (!exists[tid] || exists.count(tid) == 0)
             {
                 exists[tid] = 1;
@@ -32,12 +32,12 @@ namespace ByteTrack
         std::vector<STrack> res;
         for (int i = 0; i < tlista.size(); i++)
         {
-            exists.insert(std::pair<std::uint64_t, int>(tlista[i].track_id, 1));
+            exists.insert(std::pair<std::uint64_t, int>(tlista[i].track_id_, 1));
             res.push_back(tlista[i]);
         }
         for (int i = 0; i < tlistb.size(); i++)
         {
-            std::uint64_t tid = tlistb[i].track_id;
+            std::uint64_t tid = tlistb[i].track_id_;
             if (!exists[tid] || exists.count(tid) == 0)
             {
                 exists[tid] = 1;
@@ -52,11 +52,11 @@ namespace ByteTrack
         std::map<std::uint64_t, STrack> stracks;
         for (int i = 0; i < tlista.size(); i++)
         {
-            stracks.insert(std::pair<std::uint64_t, STrack>(tlista[i].track_id, tlista[i]));
+            stracks.insert(std::pair<std::uint64_t, STrack>(tlista[i].track_id_, tlista[i]));
         }
         for (int i = 0; i < tlistb.size(); i++)
         {
-            std::uint64_t tid = tlistb[i].track_id;
+            std::uint64_t tid = tlistb[i].track_id_;
             if (stracks.count(tid) != 0)
             {
                 stracks.erase(tid);
@@ -75,7 +75,7 @@ namespace ByteTrack
 
     void BYTETracker::remove_duplicate_stracks(std::vector<STrack> &resa, std::vector<STrack> &resb, std::vector<STrack> &stracksa, std::vector<STrack> &stracksb)
     {
-        std::vector<std::vector<float>> pdist = this->iou_distance(stracksa, stracksb);
+        std::vector<std::vector<float>> pdist = iou_distance(stracksa, stracksb);
         std::vector<std::pair<int, int>> pairs;
         for (int i = 0; i < pdist.size(); i++)
         {
@@ -91,8 +91,8 @@ namespace ByteTrack
         std::vector<int> dupa, dupb;
         for (int i = 0; i < pairs.size(); i++)
         {
-            int timep = stracksa[pairs[i].first].frame_id - stracksa[pairs[i].first].start_frame;
-            int timeq = stracksb[pairs[i].second].frame_id - stracksb[pairs[i].second].start_frame;
+            int timep = stracksa[pairs[i].first].frame_id_ - stracksa[pairs[i].first].start_frame_;
+            int timeq = stracksb[pairs[i].second].frame_id_ - stracksb[pairs[i].second].start_frame_;
             if (timep > timeq)
                 dupb.push_back(pairs[i].second);
             else
@@ -136,7 +136,7 @@ namespace ByteTrack
 
         std::vector<int> rowsol;
         std::vector<int> colsol;
-        float c = this->lapjv(cost_matrix, rowsol, colsol, true, thresh);
+        float c = lapjv(cost_matrix, rowsol, colsol, true, thresh);
         for (int i = 0; i < rowsol.size(); i++)
         {
             if (rowsol[i] >= 0)
@@ -221,17 +221,17 @@ namespace ByteTrack
         std::vector<std::vector<float>> atlbrs, btlbrs;
         for (int i = 0; i < atracks.size(); i++)
         {
-            atlbrs.push_back(atracks[i]->tlbr);
+            atlbrs.push_back(atracks[i]->tlbr_);
         }
         for (int i = 0; i < btracks.size(); i++)
         {
-            btlbrs.push_back(btracks[i].tlbr);
+            btlbrs.push_back(btracks[i].tlbr_);
         }
 
         dist_size = atracks.size();
         dist_size_size = btracks.size();
 
-        std::vector<std::vector<float>> _ious = this->ious(atlbrs, btlbrs);
+        std::vector<std::vector<float>> _ious = ious(atlbrs, btlbrs);
 
         for (int i = 0; i < _ious.size(); i++)
         {
@@ -241,7 +241,7 @@ namespace ByteTrack
                 float sim = _ious[i][j];
                 if (fuse_score)
                 {
-                    float det_scores = btracks[j].score;
+                    float det_scores = btracks[j].score_;
                     sim *= det_scores;
                 }
                 float cost = 1 - sim;
@@ -259,14 +259,14 @@ namespace ByteTrack
         std::vector<std::vector<float>> atlbrs, btlbrs;
         for (int i = 0; i < atracks.size(); i++)
         {
-            atlbrs.push_back(atracks[i].tlbr);
+            atlbrs.push_back(atracks[i].tlbr_);
         }
         for (int i = 0; i < btracks.size(); i++)
         {
-            btlbrs.push_back(btracks[i].tlbr);
+            btlbrs.push_back(btracks[i].tlbr_);
         }
 
-        std::vector<std::vector<float>> _ious = this->ious(atlbrs, btlbrs);
+        std::vector<std::vector<float>> _ious = ious(atlbrs, btlbrs);
         std::vector<std::vector<float>> cost_matrix;
         for (int i = 0; i < _ious.size(); i++)
         {

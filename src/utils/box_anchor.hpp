@@ -32,7 +32,7 @@ namespace detect_utils
         /// 两个分量均为 [0, 1] 内的数值时返回 true。
         constexpr bool valid() const
         {
-            return this->alpha >= 0.0 && this->alpha <= 1.0 && this->beta >= 0.0 && this->beta <= 1.0;
+            return alpha >= 0.0 && alpha <= 1.0 && beta >= 0.0 && beta <= 1.0;
         }
     };
 

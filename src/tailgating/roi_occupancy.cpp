@@ -64,12 +64,12 @@ namespace tailgating
 
     bool OccupancyResult::is_alarm_active() const
     {
-        return this->people_count >= minimum_people;
+        return people_count >= minimum_people;
     }
 
     bool OccupancyResult::is_new_alarm() const
     {
-        return this->new_alarm_;
+        return new_alarm_;
     }
 
     RoiOccupancy::RoiOccupancy(
@@ -92,17 +92,17 @@ namespace tailgating
 
     bool RoiOccupancy::enabled() const
     {
-        return !this->config_.roi.empty();
+        return !config_.roi.empty();
     }
 
     OccupancyResult RoiOccupancy::count_detected_people(
         const cv::Size image_size,
         const std::vector<Global::YoloDetectBox> &boxes) const
     {
-        const auto polygon = gate_polygon(image_size, this->config_.roi);
+        const auto polygon = gate_polygon(image_size, config_.roi);
         OccupancyResult result;
         result.people_count = static_cast<std::size_t>(std::count_if(boxes.begin(), boxes.end(), [&](const auto &box) {
-            return person_in_gate(box, polygon, this->config_.anchor);
+            return person_in_gate(box, polygon, config_.anchor);
         }));
         return result;
     }
@@ -118,9 +118,9 @@ namespace tailgating
 
         auto result = count_detected_people(image_size, boxes);
         result.new_alarm_ = result.is_alarm_active();
-        if (this->log_)
+        if (log_)
         {
-            *this->log_ << this->region_prefix_ << "People in gate: " << result.people_count
+            *log_ << region_prefix_ << "People in gate: " << result.people_count
                         << ", tailgating: " << (result.is_alarm_active() ? "ALARM" : "clear") << '\n';
         }
         return result;
@@ -139,12 +139,12 @@ namespace tailgating
         auto result = count_detected_people(image_size, boxes);
         const bool alarm = result.is_alarm_active();
         // 无日志流时也维护状态，确保调用方可以直接使用告警事件。
-        const bool alarm_changed = alarm != this->previous_alarm_;
+        const bool alarm_changed = alarm != previous_alarm_;
         result.new_alarm_ = alarm && alarm_changed;
-        this->previous_alarm_ = alarm;
-        if (this->log_ && alarm_changed)
+        previous_alarm_ = alarm;
+        if (log_ && alarm_changed)
         {
-            *this->log_ << this->region_prefix_ << "Frame " << frame_number << ", people in gate: " << result.people_count
+            *log_ << region_prefix_ << "Frame " << frame_number << ", people in gate: " << result.people_count
                         << ", tailgating: " << (alarm ? "ALARM" : "clear") << '\n';
         }
         return result;
@@ -161,12 +161,12 @@ namespace tailgating
             return std::nullopt;
         }
 
-        const auto polygon = gate_polygon(image_size, this->config_.roi);
+        const auto polygon = gate_polygon(image_size, config_.roi);
         OccupancyResult result;
         auto &ids = result.track_ids;
         for (const auto &box : track_boxes)
         {
-            if (box.track_id != 0 && person_in_gate(box, polygon, this->config_.anchor))
+            if (box.track_id != 0 && person_in_gate(box, polygon, config_.anchor))
             {
                 ids.push_back(box.track_id);
             }
@@ -177,10 +177,10 @@ namespace tailgating
         result.people_count = ids.size();
 
         // 同组 ID 重现时仍返回本帧人数，但只在首次达到告警条件时产生新事件。
-        result.new_alarm_ = result.is_alarm_active() && this->reported_groups_.insert(ids).second;
-        if (this->log_ && result.is_new_alarm())
+        result.new_alarm_ = result.is_alarm_active() && reported_groups_.insert(ids).second;
+        if (log_ && result.is_new_alarm())
         {
-            *this->log_ << this->region_prefix_ << "Frame " << frame_number << ", people in gate: " << result.people_count
+            *log_ << region_prefix_ << "Frame " << frame_number << ", people in gate: " << result.people_count
                         << ", tailgating: ALARM, track IDs: [" << format_track_ids(ids) << "]\n";
         }
         return result;
@@ -193,14 +193,14 @@ namespace tailgating
     {
         const bool alarm = result.is_alarm_active();
         const cv::Scalar color = alarm ? cv::Scalar(0, 0, 255) : cv::Scalar(0, 255, 0);
-        const auto polygon = gate_polygon(image.size(), this->config_.roi);
+        const auto polygon = gate_polygon(image.size(), config_.roi);
         detect_utils::draw_closed_polygon(image, polygon, color, 2);
-        if (!this->region_prefix_.empty() && !polygon.empty())
+        if (!region_prefix_.empty() && !polygon.empty())
         {
             detect_utils::draw_geometry_label(
-                image, this->region_prefix_, cv::boundingRect(polygon).tl() + cv::Point(0, -8), color, 1.0, 1, 4);
+                image, region_prefix_, cv::boundingRect(polygon).tl() + cv::Point(0, -8), color, 1.0, 1, 4);
         }
-        std::string label = this->region_prefix_;
+        std::string label = region_prefix_;
         label += "Roi occupancy | People in ROI: " + std::to_string(result.people_count);
         if (!result.track_ids.empty())
         {

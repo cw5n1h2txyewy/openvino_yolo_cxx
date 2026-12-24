@@ -400,18 +400,18 @@ int track_video(
             {
                 // 创建新数据
                 Global::YoloDetectBox box;
-                box.track_id = tracklet.track_id;
-                box.class_id = tracklet.class_id;
-                box.class_name = inference._classes[box.class_id];
-                box.confidence = tracklet.score;
-                box.left = tracklet.tlwh[0];
-                box.top = tracklet.tlwh[1];
-                box.right = tracklet.tlwh[0] + tracklet.tlwh[2];
-                box.bottom = tracklet.tlwh[1] + tracklet.tlwh[3];
+                box.track_id = tracklet.track_id_;
+                box.class_id = tracklet.class_id_;
+                box.class_name = inference.classes_[box.class_id];
+                box.confidence = tracklet.score_;
+                box.left = tracklet.tlwh_[0];
+                box.top = tracklet.tlwh_[1];
+                box.right = tracklet.tlwh_[0] + tracklet.tlwh_[2];
+                box.bottom = tracklet.tlwh_[1] + tracklet.tlwh_[3];
 
                 // 使用原始检测框, 只是添加 track_id
-                // auto box = detect_boxes[tracklet.target_id];
-                // box.track_id = tracklet.track_id;
+                // auto box = detect_boxes[tracklet.target_id_];
+                // box.track_id = tracklet.track_id_;
 
                 track_boxes.push_back(box);
             }
@@ -419,7 +419,7 @@ int track_video(
             // 删除丢失的 id
             for (const auto &removedTracklet : removedTracklets)
             {
-                track_id2track_context.erase(removedTracklet.track_id);
+                track_id2track_context.erase(removedTracklet.track_id_);
             }
 
             std::cout << std::endl;
@@ -478,18 +478,18 @@ int track_video(
                 {
                     // 创建新数据
                     Global::YoloDetectBox box;
-                    box.track_id = tracklet.track_id;
-                    box.class_id = tracklet.class_id;
-                    box.class_name = inference._classes[box.class_id];
-                    box.confidence = tracklet.score;
-                    box.left = tracklet.tlwh[0];
-                    box.top = tracklet.tlwh[1];
-                    box.right = tracklet.tlwh[0] + tracklet.tlwh[2];
-                    box.bottom = tracklet.tlwh[1] + tracklet.tlwh[3];
+                    box.track_id = tracklet.track_id_;
+                    box.class_id = tracklet.class_id_;
+                    box.class_name = inference.classes_[box.class_id];
+                    box.confidence = tracklet.score_;
+                    box.left = tracklet.tlwh_[0];
+                    box.top = tracklet.tlwh_[1];
+                    box.right = tracklet.tlwh_[0] + tracklet.tlwh_[2];
+                    box.bottom = tracklet.tlwh_[1] + tracklet.tlwh_[3];
 
                     // 使用原始检测框, 只是添加 track_id
-                    // auto box = detect_boxes[tracklet.target_id];
-                    // box.track_id = tracklet.track_id;
+                    // auto box = detect_boxes[tracklet.target_id_];
+                    // box.track_id = tracklet.track_id_;
 
                     track_boxes.push_back(box);
                 }
@@ -497,7 +497,7 @@ int track_video(
                 // 删除丢失的 id
                 for (const auto &removedTracklet : removedTracklets)
                 {
-                    track_id2track_context.erase(removedTracklet.track_id);
+                    track_id2track_context.erase(removedTracklet.track_id_);
                 }
             }
             std::cout << std::endl;

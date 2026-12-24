@@ -214,3 +214,12 @@ OpenVINO 夹具和日志位于忽略的 out/build/x64-release-cxx17/shared-sync-
 - RV1126B 普通版和 zero_copy 版交叉编译通过；板端实际模型分别通过三轮重复释放、重载和失败后恢复，每次检出 17 个目标。两版单图均触发 gate_a 人数告警，普通版 80 帧跟踪视频在第 44 帧触发尾随告警，输出保存成功。
 - 38 个公共源码文件逐字节一致。两仓库按 CRLF 约定执行 git diff --check 通过，README 生命周期示例通过 RKNN C++17 语法检查。
 - 测试夹具及日志位于 OpenVINO 忽略的 out/build/x64-release-cxx17、RKNN 忽略的 build/resource-validation。其他 RKNN 硬件尚未实机验证。
+
+## REV-027 · 2026-12-24 · C++ 成员命名重构回归
+
+- 对照修改前 OpenVINO 提交 19f865e：24 帧确定性 ByteTrack 跟踪输出（活跃、丢失、删除、轨迹 ID、框、均值、协方差及分数）逐字节一致。五项更新后的尾随夹具（统一接口、几何配置、告警查询、多区域 ID/绘制、采样间隔）两版全部通过且日志一致。三项旧绘制/缺省值断言在修改前源码同样失败，临时夹具按当前行为修订后通过。当前区域启用及持续告警测试另行通过。
+- MSVC x64 Release C++17 和 C++20 均构建通过。C++17 运行 help、单图、目录图片、普通视频、单类别和多类别跟踪、过线、几何、过滤、损坏输入及错误配置；三个视频输出经 ffprobe 核实各 82 帧。同进程模型三轮重载及失败恢复通过。C++20 图像检测及 82 帧跟踪通过。
+- RV1126B 普通、zero_copy、RV1126 armhf、RV1106 armhf 交叉编译通过；RV1126 安装目录缺模型文件，旧硬件未实机验证。四种 RKNN 后端 22 项资源模拟测试全部通过。
+- RV1126B 实机两版均运行三轮重载、图片、过滤、几何、80 帧普通视频与跟踪、过线和无效配置测试。四个输出视频均为 80 帧，普通及跟踪模式均在第 44 帧告警，六次模型重载的检测框数均为 17。
+- 38 个公共源码逐字节一致，自有 C++ 源码无冗余 this->。两 README 当前核心示例通过各自 C++17 语法检查，同步脚本 12 项 pytest 通过，git diff --check 按 CRLF 约定通过。OpenVINO GUI 窗口交互未复验。
+- 回归及对照夹具、日志保存在忽略的 out/build/x64-release-cxx17/member-style-validation、member-style-cli 及 RKNN build/member-style-validation。

@@ -798,6 +798,8 @@ struct YoloDetectBox
 
 #### 将检测框送入 ByteTrack
 
+类的实例成员统一使用 `name_` 后缀，例如 `tracklet.track_id_`、`tracklet.tlwh_` 和 `inference.classes_`。配置和数据结构的字段如 `YoloDetectBox::track_id` 继续使用原名称。
+
 根据跟踪模式将检测框转换为 `ByteTrack::Object`，然后逐个调用已创建的跟踪器。每帧均调用 `update()`，包括对应类别没有检测框的帧，以便更新丢失轨迹和生命周期。
 
 ```cpp
@@ -829,14 +831,14 @@ for (auto &[tracker_id, tracker] : trackers)
     for (const auto &tracklet : tracklets)
     {
         Global::YoloDetectBox box;
-        box.track_id = tracklet.track_id;
-        box.class_id = tracklet.class_id;
-        box.class_name = inference._classes[box.class_id];
-        box.confidence = tracklet.score;
-        box.left = static_cast<int>(tracklet.tlwh[0]);
-        box.top = static_cast<int>(tracklet.tlwh[1]);
-        box.right = static_cast<int>(tracklet.tlwh[0] + tracklet.tlwh[2]);
-        box.bottom = static_cast<int>(tracklet.tlwh[1] + tracklet.tlwh[3]);
+        box.track_id = tracklet.track_id_;
+        box.class_id = tracklet.class_id_;
+        box.class_name = inference.classes_[box.class_id];
+        box.confidence = tracklet.score_;
+        box.left = static_cast<int>(tracklet.tlwh_[0]);
+        box.top = static_cast<int>(tracklet.tlwh_[1]);
+        box.right = static_cast<int>(tracklet.tlwh_[0] + tracklet.tlwh_[2]);
+        box.bottom = static_cast<int>(tracklet.tlwh_[1] + tracklet.tlwh_[3]);
         box.frame_id = frame_count;
         track_boxes.push_back(box);
     }

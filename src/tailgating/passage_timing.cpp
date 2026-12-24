@@ -149,7 +149,7 @@ namespace tailgating
 
     bool PassageTiming::enabled() const
     {
-        return !this->config_.tracking_roi.empty();
+        return !config_.tracking_roi.empty();
     }
 
     PassageTiming::EventTimes PassageTiming::observe_events(
@@ -158,7 +158,7 @@ namespace tailgating
         const cv::Point2d &pixel_scale) const
     {
         EventTimes events{};
-        const auto &roi = this->config_.tracking_roi;
+        const auto &roi = config_.tracking_roi;
 
         // roi_enter 由区域外到区域内的变化触发，适用于从任意一条边进入。
         if (!previous.inside_roi && current.inside_roi)
@@ -184,7 +184,7 @@ namespace tailgating
         }
 
         // 判断是否过线
-        for (const auto &[event, line] : this->config_.lines)
+        for (const auto &[event, line] : config_.lines)
         {
             // roi_exit 同时需要跨出观测区和正向穿过指定的出口边。
             if (event == PassageEvent::roi_exit && (!previous.inside_roi || current.inside_roi))
@@ -192,7 +192,7 @@ namespace tailgating
                 continue;
             }
             if (const auto crossing = forward_crossing(
-                    line, this->config_.passage_axis, previous.point, current.point, pixel_scale))
+                    line, config_.passage_axis, previous.point, current.point, pixel_scale))
             {
                 const auto point = previous.point + (current.point - previous.point) * *crossing;
                 if (event == PassageEvent::roi_exit || cv::pointPolygonTest(roi, point, true) >= -1e-6)
@@ -209,15 +209,15 @@ namespace tailgating
     std::vector<PassageTimingCandidate> PassageTiming::match_candidates(const double timestamp_seconds)
     {
         std::map<SessionPair, std::vector<PassageTimeMatch>> matches;
-        const double oldest = timestamp_seconds - this->config_.history_duration;
-        for (const auto &rule : this->config_.rules)
+        const double oldest = timestamp_seconds - config_.history_duration;
+        for (const auto &rule : config_.rules)
         {
             const auto previous_index = static_cast<std::size_t>(rule.previous_event);
             const auto current_index = static_cast<std::size_t>(rule.current_event);
             // 用规则的 current_event 建立通行顺序，时间相同则按会话 ID 排序。
             // 例如 L3–L2 规则先按各人的 L2 时刻排序，再比较前人的 L3 和后人的 L2。
             std::vector<std::pair<double, std::uint64_t>> ordered;
-            for (const auto &[id, session] : this->sessions_)
+            for (const auto &[id, session] : sessions_)
             {
                 const auto &time = session.events[current_index];
                 if (time && *time >= oldest)
@@ -231,11 +231,11 @@ namespace tailgating
             {
                 const auto previous_id = ordered[index - 1].second;
                 const auto [current_time, current_id] = ordered[index];
-                const auto &previous = this->sessions_.at(previous_id);
+                const auto &previous = sessions_.at(previous_id);
                 const auto &previous_time = previous.events[previous_index];
                 // 两个参考事件齐全后才比较。L3–L2 得到负值时，后人过 L2 时前人还没过 L3。
                 // 命中条件是后人的时刻减去前人的时刻，严格小于这条规则的阈值。
-                if (previous.track_id != this->sessions_.at(current_id).track_id &&
+                if (previous.track_id != sessions_.at(current_id).track_id &&
                     previous_time && *previous_time >= oldest &&
                     current_time - *previous_time < rule.min_interval)
                 {
@@ -249,12 +249,12 @@ namespace tailgating
         {
             // 多条规则可为同一对会话累计证据。any 有一条即命中，all 等待全部规则命中。
             // 以会话 ID 对去重，让日志只记录该次通行组合的首次命中。
-            if ((!this->config_.require_all || evidence.size() == this->config_.rules.size()) &&
-                this->reported_pairs_.insert(pair).second)
+            if ((!config_.require_all || evidence.size() == config_.rules.size()) &&
+                reported_pairs_.insert(pair).second)
             {
                 const auto [previous, current] = pair;
-                candidates.push_back({previous, current, this->sessions_.at(previous).track_id,
-                                      this->sessions_.at(current).track_id, std::move(evidence)});
+                candidates.push_back({previous, current, sessions_.at(previous).track_id,
+                                      sessions_.at(current).track_id, std::move(evidence)});
             }
         }
         return candidates;
@@ -271,19 +271,19 @@ namespace tailgating
             return std::nullopt;
         }
 
-        auto result = this->process_tracked_frame(image_size, track_boxes, timestamp_seconds);
-        if (this->log_)
+        auto result = process_tracked_frame(image_size, track_boxes, timestamp_seconds);
+        if (log_)
         {
             for (const auto &candidate : result.candidates)
             {
-                *this->log_ << this->region_prefix_ << "Frame " << frame_number
+                *log_ << region_prefix_ << "Frame " << frame_number
                             << ", tailgating: CANDIDATE, track IDs: ["
                             << candidate.previous_track_id << ", " << candidate.current_track_id << "]";
                 for (const auto &match : candidate.matches)
                 {
-                    *this->log_ << ", " << match.rule_name << ": " << match.interval_seconds() << " s";
+                    *log_ << ", " << match.rule_name << ": " << match.interval_seconds() << " s";
                 }
-                *this->log_ << '\n';
+                *log_ << '\n';
             }
         }
         return result;
@@ -295,25 +295,25 @@ namespace tailgating
         const double timestamp_seconds)
     {
         if (image_size.width < 2 || image_size.height < 2 || !std::isfinite(timestamp_seconds) ||
-            timestamp_seconds < 0 || (this->last_timestamp_ && timestamp_seconds <= *this->last_timestamp_))
+            timestamp_seconds < 0 || (last_timestamp_ && timestamp_seconds <= *last_timestamp_))
         {
             throw std::invalid_argument("Passage timing requires a valid frame size and increasing frame timestamps");
         }
-        this->last_timestamp_ = timestamp_seconds;
+        last_timestamp_ = timestamp_seconds;
         // 观测窗口限制用于插值的两点间隔。会话历史可保留已离开人员的事件供配对使用。
-        erase_matching(this->observations_, [&](const auto &item) {
-            return timestamp_seconds - item.second.seconds > this->config_.max_sample_gap;
+        erase_matching(observations_, [&](const auto &item) {
+            return timestamp_seconds - item.second.seconds > config_.max_sample_gap;
         });
-        erase_matching(this->sessions_, [&](const auto &item) {
-            return timestamp_seconds - item.second.last_event_seconds > this->config_.history_duration;
+        erase_matching(sessions_, [&](const auto &item) {
+            return timestamp_seconds - item.second.last_event_seconds > config_.history_duration;
         });
-        erase_matching(this->reported_pairs_, [&](const auto &pair) {
-            return this->sessions_.find(pair.first) == this->sessions_.end() ||
-                   this->sessions_.find(pair.second) == this->sessions_.end();
+        erase_matching(reported_pairs_, [&](const auto &pair) {
+            return sessions_.find(pair.first) == sessions_.end() ||
+                   sessions_.find(pair.second) == sessions_.end();
         });
 
         const cv::Point2d pixel_scale{static_cast<double>(image_size.width - 1), static_cast<double>(image_size.height - 1)};
-        const auto &roi = this->config_.tracking_roi;
+        const auto &roi = config_.tracking_roi;
         PassageTimingResult result;
         bool events_changed = false;
         for (const auto &box : track_boxes)
@@ -322,10 +322,10 @@ namespace tailgating
             {
                 continue;
             }
-            const auto anchor_point = detect_utils::box_anchor_point(box, this->config_.anchor);
+            const auto anchor_point = detect_utils::box_anchor_point(box, config_.anchor);
             const cv::Point2d point{anchor_point.x / pixel_scale.x, anchor_point.y / pixel_scale.y};
             Observation current{point, timestamp_seconds, cv::pointPolygonTest(roi, point, false) >= 0};
-            const auto [sample, first_observation] = this->observations_.try_emplace(box.track_id, current);
+            const auto [sample, first_observation] = observations_.try_emplace(box.track_id, current);
             auto &previous = sample->second;
             // 每个 Track ID 在同一帧只采样一次。首次观测可计入人数，下一次观测时才有轨迹线段。
             if (!first_observation && previous.seconds == timestamp_seconds)
@@ -348,11 +348,11 @@ namespace tailgating
             if (std::any_of(events.begin(), events.end(), [](const auto &time) { return time.has_value(); }))
             {
                 // 首次观察到通行事件时分配会话 ID，同一 Track ID 可以参与多次通行。
-                auto session_entry = this->sessions_.find(current.session_id);
-                if (session_entry == this->sessions_.end())
+                auto session_entry = sessions_.find(current.session_id);
+                if (session_entry == sessions_.end())
                 {
-                    current.session_id = this->next_session_id_++;
-                    session_entry = this->sessions_.emplace(current.session_id, Session{box.track_id, timestamp_seconds}).first;
+                    current.session_id = next_session_id_++;
+                    session_entry = sessions_.emplace(current.session_id, Session{box.track_id, timestamp_seconds}).first;
                 }
                 auto &session = session_entry->second;
                 for (std::size_t index = 0; index < events.size(); ++index)
@@ -380,9 +380,9 @@ namespace tailgating
         {
             result.candidates = match_candidates(timestamp_seconds);
             const auto activate_alarm = [&](const std::uint64_t track_id, const std::uint64_t session_id) {
-                const auto sample = this->observations_.find(track_id);
+                const auto sample = observations_.find(track_id);
                 // 历史会话也可匹配候选，但只有仍与该会话关联的区内轨迹才能保持告警。
-                if (sample != this->observations_.end() && sample->second.inside_roi &&
+                if (sample != observations_.end() && sample->second.inside_roi &&
                     sample->second.session_id == session_id)
                 {
                     sample->second.alarm_active = true;
@@ -395,7 +395,7 @@ namespace tailgating
             }
         }
         // 短暂丢失的轨迹仍在观测窗口内；超时后会随 observations_ 一起清理。
-        for (const auto &[track_id, observation] : this->observations_)
+        for (const auto &[track_id, observation] : observations_)
         {
             if (observation.alarm_active)
             {
@@ -414,21 +414,21 @@ namespace tailgating
             return detect_utils::normalized_to_pixel(point, image_size);
         };
         std::vector<cv::Point> roi;
-        roi.reserve(this->config_.tracking_roi.size());
-        for (const auto &point : this->config_.tracking_roi)
+        roi.reserve(config_.tracking_roi.size());
+        for (const auto &point : config_.tracking_roi)
         {
             roi.push_back(pixel(point));
         }
         const bool alarm = result.is_alarm_active();
         const cv::Scalar color = alarm ? cv::Scalar(0, 0, 255) : cv::Scalar(0, 200, 255);
         detect_utils::draw_closed_polygon(image, roi, color, 2);
-        const auto &prefix = this->region_prefix_;
+        const auto &prefix = region_prefix_;
         const double geometry_label_scale = std::clamp(image.cols / 1600.0, 0.48, 0.85);
         detect_utils::draw_geometry_label(
             image, prefix + "tracking_roi", cv::boundingRect(roi).tl() + cv::Point(0, -8), color, geometry_label_scale, 1, 4);
 
-        const auto axis_start = pixel(this->config_.passage_axis[0]);
-        const auto axis_end = pixel(this->config_.passage_axis[1]);
+        const auto axis_start = pixel(config_.passage_axis[0]);
+        const auto axis_end = pixel(config_.passage_axis[1]);
         const cv::Scalar axis_color(255, 170, 245);
         cv::arrowedLine(image, axis_start, axis_end, axis_color, 2, cv::LINE_AA, 0, 0.08);
         detect_utils::draw_geometry_label(
@@ -449,7 +449,7 @@ namespace tailgating
         }};
         for (const auto &[event, label, line_color] : reference_lines)
         {
-            if (const auto line = this->config_.lines.find(event); line != this->config_.lines.end())
+            if (const auto line = config_.lines.find(event); line != config_.lines.end())
             {
                 const auto start = pixel(line->second[0]);
                 const auto end = pixel(line->second[1]);

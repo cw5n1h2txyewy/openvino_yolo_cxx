@@ -59,7 +59,7 @@ namespace tailgating
         double current_seconds;
 
         /// 返回后人事件时间减去前人事件时间。
-        double interval_seconds() const { return this->current_seconds - this->previous_seconds; }
+        double interval_seconds() const { return current_seconds - previous_seconds; }
     };
 
     /// 一对独立通行会话的疑似尾随候选。
@@ -86,14 +86,14 @@ namespace tailgating
          * @retval false 本帧没有新候选，且此前告警涉及的人员均已离区或观测超时。
          * @note 对外上报一次性的新告警应使用 is_new_alarm()。
          */
-        bool is_alarm_active() const { return this->is_new_alarm() || !this->active_alarm_track_ids.empty(); }
+        bool is_alarm_active() const { return is_new_alarm() || !active_alarm_track_ids.empty(); }
 
         /**
          * @brief 查询本帧是否产生新的、经过会话去重的候选告警。
          * @retval true 本帧至少产生一个新候选，可对外上报。
          * @retval false 本帧没有新候选。
          */
-        bool is_new_alarm() const { return !this->candidates.empty(); }
+        bool is_new_alarm() const { return !candidates.empty(); }
     };
 
     /**

@@ -19,14 +19,14 @@ namespace ByteTrack
     {
     public:
         // 死亡倒计时，目标丢失（未匹配到检测框）后，在内存中保留等待重新出现的总帧数
-        int max_time_lost;
+        int max_time_lost_;
         // 高分界线，得分大于此值的框为“高分框”，参与第一轮常规匹配。
-        float track_high_thresh;
+        float track_high_thresh_;
         // 低分界线，得分在此值与高分界线之间的为“低分框”，参与第二轮遮挡修补；低于此值的框直接丢弃。
-        float track_low_thresh;
+        float track_low_thresh_;
         // 出生门槛，只有得分大于此值的检测框，才能被初始化为全新的追踪目标。
-        float new_track_thresh;
-        // high_match_thresh/low_match_thresh/unconfirmed_match_thresh 认亲标准，判定检测框与已有轨迹“是否为同一目标”的匹配代价容忍度（通常基于 IoU）。越高，越容易匹配；越低，越难匹配。
+        float new_track_thresh_;
+        // high_match_thresh_/low_match_thresh_/unconfirmed_match_thresh_ 认亲标准，判定检测框与已有轨迹“是否为同一目标”的匹配代价容忍度（通常基于 IoU）。越高，越容易匹配；越低，越难匹配。
         //  什么时候应该调高（比如 0.8 ~ 0.9）？
         //      视频帧率（FPS）较低时。
         //      目标运动速度极快时。
@@ -34,14 +34,14 @@ namespace ByteTrack
         //  什么时候应该调低（比如 0.4 ~ 0.5）？
         //      画面极其拥挤密集时（例如密集的车流、十字路口的人群）。
         //      原因： 当多个目标靠得非常近时，如果追踪器太宽容，很容易发生 ID 劫持（比如 A 车和 B 车并排，追踪器把 A 的 ID 错误地连到了 B 的检测框上）。降低阈值能逼迫追踪器变得“严谨”，只认准那个跟历史轨迹重合度最高的目标。
-        // high_match_thresh 已追踪到的轨迹+丢失的规矩 vs 高分目标 的阈值
-        // low_match_thresh 剩余已追踪到的轨迹 vs 低分目标 的阈值
-        // unconfirmed_match_thresh 候选轨迹 vs 剩余高分目标 的阈值
-        float high_match_thresh;
-        float low_match_thresh;
-        float unconfirmed_match_thresh;
-        // min_hits 连续追踪到多少帧才认定是追踪目标
-        int min_hits;
+        // high_match_thresh_ 已追踪到的轨迹+丢失的规矩 vs 高分目标 的阈值
+        // low_match_thresh_ 剩余已追踪到的轨迹 vs 低分目标 的阈值
+        // unconfirmed_match_thresh_ 候选轨迹 vs 剩余高分目标 的阈值
+        float high_match_thresh_;
+        float low_match_thresh_;
+        float unconfirmed_match_thresh_;
+        // min_hits_ 连续追踪到多少帧才认定是追踪目标
+        int min_hits_;
 
         // std_weight_position
         //  物理意义：对 YOLO 检测框的位置抖动有多大的包容心？
@@ -74,12 +74,12 @@ namespace ByteTrack
             std::vector<STrack> &removed_stracks);
 
     private:
-        int frame_id;
+        int frame_id_;
 
-        std::vector<STrack> tracked_stracks;
-        std::vector<STrack> lost_stracks;
-        std::vector<STrack> removed_stracks; // 无用变量
-        byte_kalman::KalmanFilter kalman_filter;
+        std::vector<STrack> tracked_stracks_;
+        std::vector<STrack> lost_stracks_;
+        std::vector<STrack> removed_stracks_; // 无用变量
+        byte_kalman::KalmanFilter kalman_filter_;
 
         std::vector<STrack *> joint_stracks(std::vector<STrack *> &tlista, std::vector<STrack> &tlistb);
         std::vector<STrack> joint_stracks(std::vector<STrack> &tlista, std::vector<STrack> &tlistb);

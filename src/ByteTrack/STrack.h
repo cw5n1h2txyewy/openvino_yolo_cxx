@@ -19,7 +19,7 @@ namespace ByteTrack
     class STrack
     {
     public:
-        STrack(std::vector<float> tlwh_, float score, int class_id, int target_id);
+        STrack(std::vector<float> initial_tlwh, float score, int class_id, int target_id);
         ~STrack();
 
         std::vector<float> static tlbr_to_tlwh(std::vector<float> &tlbr);
@@ -39,26 +39,26 @@ namespace ByteTrack
         cv::Scalar get_color() const;
 
     public:
-        bool is_activated;
-        std::uint64_t track_id;
-        int state;
+        bool is_activated_;
+        std::uint64_t track_id_;
+        int state_;
 
-        std::vector<float> _tlwh;
-        std::vector<float> tlwh;
-        std::vector<float> tlbr;
-        int frame_id;
-        int tracklet_len;
-        int start_frame;
+        std::vector<float> initial_tlwh_;
+        std::vector<float> tlwh_;
+        std::vector<float> tlbr_;
+        int frame_id_;
+        int tracklet_len_;
+        int start_frame_;
 
-        KAL_MEAN mean;
-        KAL_COVA covariance;
-        float score;
-        int class_id;
-        int target_id;
+        KAL_MEAN mean_;
+        KAL_COVA covariance_;
+        float score_;
+        int class_id_;
+        int target_id_;
 
     private:
-        int _hits = 0; // 记录该目标累积匹配成功的次数
-        byte_kalman::KalmanFilter kalman_filter;
+        int hits_ = 0; // 记录该目标累积匹配成功的次数
+        byte_kalman::KalmanFilter kalman_filter_;
     };
 
 }

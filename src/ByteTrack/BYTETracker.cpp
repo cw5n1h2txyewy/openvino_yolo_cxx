@@ -15,22 +15,17 @@ namespace ByteTrack
         int min_hits,
         float std_weight_position,
         float std_weight_velocity)
+        : max_time_lost_(max_time_lost),
+          track_high_thresh_(track_high_thresh),
+          track_low_thresh_(track_low_thresh),
+          new_track_thresh_(new_track_thresh),
+          high_match_thresh_(high_match_thresh),
+          low_match_thresh_(low_match_thresh),
+          unconfirmed_match_thresh_(unconfirmed_match_thresh),
+          min_hits_(min_hits),
+          frame_id_(0),
+          kalman_filter_(std_weight_position, std_weight_velocity)
     {
-        this->max_time_lost = max_time_lost;
-        this->track_high_thresh = track_high_thresh;
-        this->track_low_thresh = track_low_thresh;
-        this->new_track_thresh = new_track_thresh;
-        this->high_match_thresh = high_match_thresh;
-        this->low_match_thresh = low_match_thresh;
-        this->unconfirmed_match_thresh = unconfirmed_match_thresh;
-        this->min_hits = min_hits;
-
-        this->frame_id = 0;
-
-        this->kalman_filter = byte_kalman::KalmanFilter(
-            std_weight_position,
-            std_weight_velocity
-        );
     }
 
     BYTETracker::~BYTETracker()
@@ -47,17 +42,17 @@ namespace ByteTrack
         std::vector<STrack> &removed_stracks)
     {
         ////////////////// Step 1: Get detections (获取并划分当前帧的检测结果) //////////////////
-        this->frame_id++; // 帧计数器递增
+        frame_id_++; // 帧计数器递增
 
-        // 用于记录本帧变化的局部变量，避免与类成员变量 this->lost_stracks 和 this->removed_stracks 冲突
+        // 用于记录本帧新丢失和删除的轨迹
         std::vector<STrack> frame_lost_stracks;    // 本帧新丢失的目标
         std::vector<STrack> frame_removed_stracks; // 本帧被抹杀的目标
 
         // 定义不同状态的轨迹集合，用于后续更新状态机
         std::vector<STrack> activated_stracks; // 成功匹配并更新的活跃轨迹
         std::vector<STrack> refind_stracks;    // 从 Lost 状态重新找回的轨迹
-        std::vector<STrack> detections;        // 高分检测框集合 (得分 >= track_high_thresh)
-        std::vector<STrack> detections_low;    // 低分检测框集合 (得分在 track_low_thresh 和 track_high_thresh 之间)
+        std::vector<STrack> detections;        // 高分检测框集合 (得分 >= track_high_thresh_)
+        std::vector<STrack> detections_low;    // 低分检测框集合 (得分在 track_low_thresh_ 和 track_high_thresh_ 之间)
 
         // detections_cp (cp 代表 copy / 备份)
         //     存储内容： 第一轮匹配（高分框匹配）结束后，没有被任何老轨迹认领的剩余“高分检测框”。
@@ -71,13 +66,13 @@ namespace ByteTrack
         // tracked_stracks_swap (swap 代表交换/筛选)
         //     存储内容： 经过本帧所有匹配逻辑后，状态依然是 Tracked（稳定追踪）的活跃轨迹。
         // 存储原因:
-        //     在匹配过程中，原本在 tracked_stracks 列表里的一些轨迹可能因为没匹配上，被标记成了 Lost（丢失）。C++ 的 std::vector 在遍历时直接删除元素（erase）不仅效率低，而且容易引发迭代器失效的 Bug。
+        //     在匹配过程中，原本在 tracked_stracks_ 列表里的一些轨迹可能因为没匹配上，被标记成了 Lost（丢失）。C++ 的 std::vector 在遍历时直接删除元素（erase）不仅效率低，而且容易引发迭代器失效的 Bug。
         //     所以作者用了一个非常安全的做法：拿一个空篮子 tracked_stracks_swap，把确定还活着的轨迹（state == TrackState::Tracked）一个个挑出来放进去。挑完之后，把原来的老列表清空，再把篮子里的内容整体倒回去。相当于做了一次安全的无痛清洗。
         std::vector<STrack> tracked_stracks_swap;
 
         // 存储内容： resa 存储的是去重后的活跃轨迹 (Tracked)，resb 存储的是去重后的丢失轨迹 (Lost)。
         // 存储原因:
-        //     在算法的最后一步（Step 5），调用了一个函数：remove_duplicate_stracks(resa, resb, this->tracked_stracks, this->lost_stracks);。
+        //     在算法的最后一步（Step 5），调用了一个函数：remove_duplicate_stracks(resa, resb, tracked_stracks_, lost_stracks_);。
         //     由于卡尔曼滤波和目标交汇等原因，追踪器可能会出现一个 Bug：为同一个物理目标生成了两条极其相似的轨迹（比如两条轨迹的框 IoU 高达 0.95）。
         //     这个函数的作用就是对比清理这些重复轨迹。因为不能在原数组上边对比边删除，所以函数将清理干净的 Tracked 轨迹输出到 resa 中，将清理干净的 Lost 轨迹输出到 resb 中。最后，代码将原数组清空，并被这俩干净的结果覆盖。
         std::vector<STrack> resa, resb;
@@ -92,24 +87,24 @@ namespace ByteTrack
         {
             for (int i = 0; i < objects.size(); i++)
             {
-                std::vector<float> tlbr_;
-                tlbr_.resize(4);
-                tlbr_[0] = objects[i].rect.x;
-                tlbr_[1] = objects[i].rect.y;
-                tlbr_[2] = objects[i].rect.x + objects[i].rect.width;
-                tlbr_[3] = objects[i].rect.y + objects[i].rect.height;
+                std::vector<float> tlbr;
+                tlbr.resize(4);
+                tlbr[0] = objects[i].rect.x;
+                tlbr[1] = objects[i].rect.y;
+                tlbr[2] = objects[i].rect.x + objects[i].rect.width;
+                tlbr[3] = objects[i].rect.y + objects[i].rect.height;
 
                 float score = objects[i].prob;
                 int class_id = objects[i].class_id;
                 int target_id = objects[i].target_id;
 
                 // 将检测框转换为追踪器使用的 STrack 对象
-                STrack strack(STrack::tlbr_to_tlwh(tlbr_), score, class_id, target_id);
-                if (score >= track_high_thresh)
+                STrack strack(STrack::tlbr_to_tlwh(tlbr), score, class_id, target_id);
+                if (score >= track_high_thresh_)
                 {
                     detections.push_back(strack); // 优等生：进入高分列表
                 }
-                else if (score >= track_low_thresh)
+                else if (score >= track_low_thresh_)
                 {
                     detections_low.push_back(strack); // 替补队员：进入低分列表，专门用来修补遮挡
                 }
@@ -117,12 +112,12 @@ namespace ByteTrack
         }
 
         // 1.2 将追踪器中已有的轨迹划分为“未确认 (unconfirmed)”和“已确认 (tracked)”
-        for (int i = 0; i < this->tracked_stracks.size(); i++)
+        for (int i = 0; i < tracked_stracks_.size(); i++)
         {
-            if (!this->tracked_stracks[i].is_activated)
-                unconfirmed.push_back(&this->tracked_stracks[i]); // 刚出生还没稳固的轨迹
+            if (!tracked_stracks_[i].is_activated_)
+                unconfirmed.push_back(&tracked_stracks_[i]); // 刚出生还没稳固的轨迹
             else
-                tracked_stracks.push_back(&this->tracked_stracks[i]); // 稳定追踪中的轨迹
+                tracked_stracks.push_back(&tracked_stracks_[i]); // 稳定追踪中的轨迹
         }
 
         ////////////////// Step 2: First association, with IoU (第一轮匹配：高分框匹配) //////////////////
@@ -131,36 +126,36 @@ namespace ByteTrack
         //   目的是什么： 这是最符合直觉的一步。既然目标很清晰，历史轨迹也在，那就优先把最优质的检测结果分配给它们。
         //   遗留问题： 肯定会有一些老员工因为被遮挡，没匹配上高分框；也会有一些高分框，因为是新走进画面的目标，没有老员工去认领它。
         // 2.1 将稳定追踪的轨迹和丢失(Lost)的轨迹合并，作为第一轮匹配的目标池
-        strack_pool = this->joint_stracks(tracked_stracks, this->lost_stracks);
+        strack_pool = joint_stracks(tracked_stracks, lost_stracks_);
 
         // 2.2 使用卡尔曼滤波器预测这些轨迹在当前帧的位置
-        STrack::multi_predict(strack_pool, this->kalman_filter);
+        STrack::multi_predict(strack_pool, kalman_filter_);
 
         // 2.3 计算预测位置与高分检测框之间的 IoU 距离矩阵 (代价矩阵)
         std::vector<std::vector<float>> dists;
         int dist_size = 0, dist_size_size = 0;
-        dists = this->iou_distance(strack_pool, detections, dist_size, dist_size_size);
+        dists = iou_distance(strack_pool, detections, dist_size, dist_size_size);
 
         // 2.4 使用匈牙利算法 (Linear Assignment) 进行最优二分图匹配
         std::vector<std::vector<int>> matches;
         std::vector<int> u_track, u_detection; // u_track: 未匹配上的轨迹, u_detection: 未匹配上的高分框
-        this->linear_assignment(dists, dist_size, dist_size_size, this->high_match_thresh, matches, u_track, u_detection);
+        linear_assignment(dists, dist_size, dist_size_size, high_match_thresh_, matches, u_track, u_detection);
 
         // 2.5 处理第一轮成功匹配的结果
         for (int i = 0; i < matches.size(); i++)
         {
             STrack *track = strack_pool[matches[i][0]];
             STrack *det = &detections[matches[i][1]];
-            if (track->state == TrackState::Tracked)
+            if (track->state_ == TrackState::Tracked)
             {
                 // 稳定轨迹正常更新状态
-                track->update(*det, this->frame_id, this->min_hits);
+                track->update(*det, frame_id_, min_hits_);
                 activated_stracks.push_back(*track);
             }
             else
             {
                 // 从 Lost 状态找回的轨迹，重新激活
-                track->re_activate(*det, this->frame_id, false);
+                track->re_activate(*det, frame_id_, false);
                 refind_stracks.push_back(*track);
             }
         }
@@ -182,7 +177,7 @@ namespace ByteTrack
         // 3.2 筛选出第一轮没匹配上的“处于稳定追踪状态”的轨迹 (Lost 状态的轨迹不参与低分框匹配)
         for (int i = 0; i < u_track.size(); i++)
         {
-            if (strack_pool[u_track[i]]->state == TrackState::Tracked)
+            if (strack_pool[u_track[i]]->state_ == TrackState::Tracked)
             {
                 r_tracked_stracks.push_back(strack_pool[u_track[i]]);
             }
@@ -190,27 +185,27 @@ namespace ByteTrack
 
         // 3.3 计算这些未匹配轨迹与“低分检测框”之间的 IoU 距离
         dists.clear();
-        dists = this->iou_distance(r_tracked_stracks, detections, dist_size, dist_size_size, false);
+        dists = iou_distance(r_tracked_stracks, detections, dist_size, dist_size_size, false);
 
         // 3.4 再次使用匈牙利算法匹配 (匹配阈值固定设为 0.5)
         matches.clear();
         u_track.clear();
         u_detection.clear();
-        this->linear_assignment(dists, dist_size, dist_size_size, this->low_match_thresh, matches, u_track, u_detection);
+        linear_assignment(dists, dist_size, dist_size_size, low_match_thresh_, matches, u_track, u_detection);
 
         // 3.5 处理第二轮成功匹配的结果 (成功挽救了被遮挡的目标)
         for (int i = 0; i < matches.size(); i++)
         {
             STrack *track = r_tracked_stracks[matches[i][0]];
             STrack *det = &detections[matches[i][1]];
-            if (track->state == TrackState::Tracked)
+            if (track->state_ == TrackState::Tracked)
             {
-                track->update(*det, this->frame_id, this->min_hits);
+                track->update(*det, frame_id_, min_hits_);
                 activated_stracks.push_back(*track);
             }
             else
             {
-                track->re_activate(*det, this->frame_id, false);
+                track->re_activate(*det, frame_id_, false);
                 refind_stracks.push_back(*track);
             }
         }
@@ -219,10 +214,10 @@ namespace ByteTrack
         for (int i = 0; i < u_track.size(); i++)
         {
             STrack *track = r_tracked_stracks[u_track[i]];
-            if (track->state != TrackState::Lost)
+            if (track->state_ != TrackState::Lost)
             {
                 track->mark_lost();
-                // 将本帧走失的目标推入局部变量，而不是直接污染类成员 this->lost_stracks
+                // 将本帧走失的目标推入局部变量，而不是直接污染类成员 lost_stracks_
                 frame_lost_stracks.push_back(*track);
             }
         }
@@ -237,18 +232,18 @@ namespace ByteTrack
         detections.assign(detections_cp.begin(), detections_cp.end()); // 拿出刚才备份的、第一轮没用掉的“高分框”
 
         dists.clear();
-        dists = this->iou_distance(unconfirmed, detections, dist_size, dist_size_size);
+        dists = iou_distance(unconfirmed, detections, dist_size, dist_size_size);
 
         matches.clear();
         std::vector<int> u_unconfirmed;
         u_detection.clear();
         // 匹配未确认轨迹与剩余高分框 (匹配阈值较严格，0.7)
-        this->linear_assignment(dists, dist_size, dist_size_size, this->unconfirmed_match_thresh, matches, u_unconfirmed, u_detection);
+        linear_assignment(dists, dist_size, dist_size_size, unconfirmed_match_thresh_, matches, u_unconfirmed, u_detection);
 
         for (int i = 0; i < matches.size(); i++)
         {
             // 匹配成功，更新状态，此时轨迹内部的 is_activated 会变成 true
-            unconfirmed[matches[i][0]]->update(detections[matches[i][1]], this->frame_id, this->min_hits);
+            unconfirmed[matches[i][0]]->update(detections[matches[i][1]], frame_id_, min_hits_);
             activated_stracks.push_back(*unconfirmed[matches[i][0]]);
         }
 
@@ -265,63 +260,63 @@ namespace ByteTrack
         for (int i = 0; i < u_detection.size(); i++)
         {
             STrack *t = &detections[u_detection[i]];
-            if (t->score < new_track_thresh) // 如果高分框里有得分不够 new_track_thresh 的，不予创建
+            if (t->score_ < new_track_thresh_) // 如果高分框里有得分不够 new_track_thresh_ 的，不予创建
                 continue;
             // 激活新轨迹 (此时分配 Track ID，但 is_activated 状态取决于这是不是第1帧)
-            t->activate(this->kalman_filter, this->frame_id);
+            t->activate(kalman_filter_, frame_id_);
             activated_stracks.push_back(*t);
         }
 
         ////////////////// Step 5: Update state (更新追踪器内部的全局状态) //////////////////
         // 5.1 检查所有处于 Lost 状态的轨迹，如果丢失时间超过 max_time_lost，则彻底删除 (Removed)
-        for (int i = 0; i < this->lost_stracks.size(); i++)
+        for (int i = 0; i < lost_stracks_.size(); i++)
         {
-            if (this->frame_id - this->lost_stracks[i].end_frame() > this->max_time_lost)
+            if (frame_id_ - lost_stracks_[i].end_frame() > max_time_lost_)
             {
-                this->lost_stracks[i].mark_removed();
+                lost_stracks_[i].mark_removed();
                 // 推入局部变量，收集本帧因为超时而死掉的老员工
-                frame_removed_stracks.push_back(this->lost_stracks[i]);
+                frame_removed_stracks.push_back(lost_stracks_[i]);
             }
         }
 
-        // 5.2 整理当前活跃的 tracked_stracks
-        for (int i = 0; i < this->tracked_stracks.size(); i++)
+        // 5.2 整理当前活跃的 tracked_stracks_
+        for (int i = 0; i < tracked_stracks_.size(); i++)
         {
-            if (this->tracked_stracks[i].state == TrackState::Tracked)
+            if (tracked_stracks_[i].state_ == TrackState::Tracked)
             {
-                tracked_stracks_swap.push_back(this->tracked_stracks[i]);
+                tracked_stracks_swap.push_back(tracked_stracks_[i]);
             }
         }
-        this->tracked_stracks.clear();
-        this->tracked_stracks.assign(tracked_stracks_swap.begin(), tracked_stracks_swap.end());
+        tracked_stracks_.clear();
+        tracked_stracks_.assign(tracked_stracks_swap.begin(), tracked_stracks_swap.end());
 
-        // 将本帧新匹配成功、新创建的、以及重新找回的轨迹合并到 tracked_stracks 列表中
-        this->tracked_stracks = this->joint_stracks(this->tracked_stracks, activated_stracks);
-        this->tracked_stracks = this->joint_stracks(this->tracked_stracks, refind_stracks);
+        // 将本帧新匹配成功、新创建的、以及重新找回的轨迹合并到 tracked_stracks_ 列表中
+        tracked_stracks_ = joint_stracks(tracked_stracks_, activated_stracks);
+        tracked_stracks_ = joint_stracks(tracked_stracks_, refind_stracks);
 
         // 5.3 从全局 lost 列表中，剔除掉本帧又被找回来 (Tracked) 的目标
-        this->lost_stracks = this->sub_stracks(this->lost_stracks, this->tracked_stracks);
+        lost_stracks_ = sub_stracks(lost_stracks_, tracked_stracks_);
 
         // 把本帧新【丢失】的目标，合并进类成员的全局 lost 列表
         for (int i = 0; i < frame_lost_stracks.size(); i++)
         {
-            this->lost_stracks.push_back(frame_lost_stracks[i]);
+            lost_stracks_.push_back(frame_lost_stracks[i]);
         }
 
         // 从全局 lost 列表中，彻底剔除掉本帧被【抹杀】的目标
-        this->lost_stracks = this->sub_stracks(this->lost_stracks, frame_removed_stracks);
+        lost_stracks_ = sub_stracks(lost_stracks_, frame_removed_stracks);
 
         // 5.4 剔除可能存在的重复轨迹 (通常基于 IoU 去重，防止同一个目标产生了多条轨迹)
-        this->remove_duplicate_stracks(resa, resb, this->tracked_stracks, this->lost_stracks);
+        remove_duplicate_stracks(resa, resb, tracked_stracks_, lost_stracks_);
 
         // ================== 【关键修复 1：揪出被去重暗杀的 Tracked 目标】 ==================
-        for (int i = 0; i < this->tracked_stracks.size(); i++)
+        for (int i = 0; i < tracked_stracks_.size(); i++)
         {
             bool is_survived = false;
             // 在存活名单 (resa) 中寻找它
             for (int j = 0; j < resa.size(); j++)
             {
-                if (this->tracked_stracks[i].track_id == resa[j].track_id)
+                if (tracked_stracks_[i].track_id_ == resa[j].track_id_)
                 {
                     is_survived = true;
                     break;
@@ -330,19 +325,19 @@ namespace ByteTrack
             // 如果它没活下来（被去重干掉了），那就必须送去火化 (Removed)
             if (!is_survived)
             {
-                this->tracked_stracks[i].mark_removed();
-                frame_removed_stracks.push_back(this->tracked_stracks[i]); // 加入本帧死亡名单
+                tracked_stracks_[i].mark_removed();
+                frame_removed_stracks.push_back(tracked_stracks_[i]); // 加入本帧死亡名单
             }
         }
 
         // ================== 【关键修复 2：揪出被去重暗杀的 Lost 目标】 ==================
-        for (int i = 0; i < this->lost_stracks.size(); i++)
+        for (int i = 0; i < lost_stracks_.size(); i++)
         {
             bool is_survived = false;
             // 在存活名单 (resb) 中寻找它
             for (int j = 0; j < resb.size(); j++)
             {
-                if (this->lost_stracks[i].track_id == resb[j].track_id)
+                if (lost_stracks_[i].track_id_ == resb[j].track_id_)
                 {
                     is_survived = true;
                     break;
@@ -351,29 +346,29 @@ namespace ByteTrack
             // 如果 Lost 目标被去重干掉了，也必须发死亡通知！
             if (!is_survived)
             {
-                this->lost_stracks[i].mark_removed();
-                frame_removed_stracks.push_back(this->lost_stracks[i]); // 加入本帧死亡名单
+                lost_stracks_[i].mark_removed();
+                frame_removed_stracks.push_back(lost_stracks_[i]); // 加入本帧死亡名单
             }
         }
 
-        this->tracked_stracks.clear();
-        this->tracked_stracks.assign(resa.begin(), resa.end());
-        this->lost_stracks.clear();
-        this->lost_stracks.assign(resb.begin(), resb.end());
+        tracked_stracks_.clear();
+        tracked_stracks_.assign(resa.begin(), resa.end());
+        lost_stracks_.clear();
+        lost_stracks_.assign(resb.begin(), resb.end());
 
         // 5.5 组装最终要输出给外部参数的结果
         output_stracks.clear(); // 清理可能残留的数据
-        for (int i = 0; i < this->tracked_stracks.size(); i++)
+        for (int i = 0; i < tracked_stracks_.size(); i++)
         {
             // 只有“已激活/已确认”的轨迹才能输出给前端，过滤掉“一闪而过”的幽灵误检框
-            if (this->tracked_stracks[i].is_activated)
+            if (tracked_stracks_[i].is_activated_)
             {
-                output_stracks.push_back(this->tracked_stracks[i]);
+                output_stracks.push_back(tracked_stracks_[i]);
             }
         }
 
         // 将类成员里干净的全局状态，或者本帧死亡名单，直接拷贝给外部引用参数
-        lost_stracks = this->lost_stracks;
+        lost_stracks = lost_stracks_;
         removed_stracks = frame_removed_stracks;
     }
 

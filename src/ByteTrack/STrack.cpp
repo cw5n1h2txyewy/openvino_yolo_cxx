@@ -1,31 +1,26 @@
 #include "STrack.h"
 #include <atomic>
+#include <utility>
 
 namespace ByteTrack
 {
 
-    STrack::STrack(std::vector<float> tlwh_, float score, int class_id, int target_id)
+    STrack::STrack(std::vector<float> initial_tlwh, float score, int class_id, int target_id)
+        : is_activated_(false),
+          track_id_(0),
+          state_(TrackState::New),
+          initial_tlwh_(std::move(initial_tlwh)),
+          tlwh_(4),
+          tlbr_(4),
+          frame_id_(0),
+          tracklet_len_(0),
+          start_frame_(0),
+          score_(score),
+          class_id_(class_id),
+          target_id_(target_id)
     {
-        this->_tlwh.resize(4);
-        this->_tlwh.assign(tlwh_.begin(), tlwh_.end());
-
-        this->is_activated = false;
-        this->track_id = 0;
-        this->state = TrackState::New;
-
-        this->tlwh.resize(4);
-        this->tlbr.resize(4);
-
-        this->static_tlwh();
-        this->static_tlbr();
-        this->frame_id = 0;
-        this->tracklet_len = 0;
-        this->score = score;
-        this->class_id = class_id;
-        this->target_id = target_id;
-        this->start_frame = 0;
-
-        this->kalman_filter = byte_kalman::KalmanFilter();
+        static_tlwh();
+        static_tlbr();
     }
 
     STrack::~STrack()
@@ -34,146 +29,146 @@ namespace ByteTrack
 
     void STrack::activate(byte_kalman::KalmanFilter &kalman_filter, int frame_id)
     {
-        this->kalman_filter = kalman_filter;
+        kalman_filter_ = kalman_filter;
         // 【解决id增长过快修改点】：延迟分配 id
-        // this->track_id = this->next_id();
+        // track_id_ = next_id();
 
         std::vector<float> _tlwh_tmp(4);
-        _tlwh_tmp[0] = this->_tlwh[0];
-        _tlwh_tmp[1] = this->_tlwh[1];
-        _tlwh_tmp[2] = this->_tlwh[2];
-        _tlwh_tmp[3] = this->_tlwh[3];
-        std::vector<float> xywh = this->tlwh_to_xywh(_tlwh_tmp);
+        _tlwh_tmp[0] = initial_tlwh_[0];
+        _tlwh_tmp[1] = initial_tlwh_[1];
+        _tlwh_tmp[2] = initial_tlwh_[2];
+        _tlwh_tmp[3] = initial_tlwh_[3];
+        std::vector<float> xywh = tlwh_to_xywh(_tlwh_tmp);
         DETECTBOX xywh_box;
         xywh_box[0] = xywh[0];
         xywh_box[1] = xywh[1];
         xywh_box[2] = xywh[2];
         xywh_box[3] = xywh[3];
-        auto mc = this->kalman_filter.initiate(xywh_box);
-        this->mean = mc.first;
-        this->covariance = mc.second;
+        auto mc = kalman_filter_.initiate(xywh_box);
+        mean_ = mc.first;
+        covariance_ = mc.second;
 
-        this->static_tlwh();
-        this->static_tlbr();
+        static_tlwh();
+        static_tlbr();
 
-        this->tracklet_len = 0;
-        this->state = TrackState::Tracked;
+        tracklet_len_ = 0;
+        state_ = TrackState::Tracked;
 
-        this->_hits = 1;            // 初始命中次数为 1
-        this->track_id = 0;         // 此时还不分配 ID
-        this->is_activated = false; // 默认不激活
+        hits_ = 1;            // 初始命中次数为 1
+        track_id_ = 0;         // 此时还不分配 ID
+        is_activated_ = false; // 默认不激活
 
         // 【解决id增长过快修改点】：判断是否为第一帧
         // if (frame_id == 1)
         // {
-        //     this->is_activated = true;
+        //     is_activated_ = true;
         // }
         // if (frame_id == 1)
         // {
-        //     this->is_activated = true;
-        //     this->track_id = this->next_id(); // 只有第一帧的框直接转正，发身份证
+        //     is_activated_ = true;
+        //     track_id_ = next_id(); // 只有第一帧的框直接转正，发身份证
         // }
         // else
         // {
-        //     this->is_activated = false; // 其他帧的新框，进入考察期
-        //     this->track_id = 0;         // 分配一个无效的占位 ID
+        //     is_activated_ = false; // 其他帧的新框，进入考察期
+        //     track_id_ = 0;         // 分配一个无效的占位 ID
         // }
 
-        this->frame_id = frame_id;
-        this->start_frame = frame_id;
+        frame_id_ = frame_id;
+        start_frame_ = frame_id;
     }
 
     void STrack::re_activate(STrack &new_track, int frame_id, bool new_id)
     {
-        std::vector<float> xywh = this->tlwh_to_xywh(new_track.tlwh);
+        std::vector<float> xywh = tlwh_to_xywh(new_track.tlwh_);
         DETECTBOX xywh_box;
         xywh_box[0] = xywh[0];
         xywh_box[1] = xywh[1];
         xywh_box[2] = xywh[2];
         xywh_box[3] = xywh[3];
-        auto mc = this->kalman_filter.update(this->mean, this->covariance, xywh_box);
-        this->mean = mc.first;
-        this->covariance = mc.second;
+        auto mc = kalman_filter_.update(mean_, covariance_, xywh_box);
+        mean_ = mc.first;
+        covariance_ = mc.second;
 
-        this->static_tlwh();
-        this->static_tlbr();
+        static_tlwh();
+        static_tlbr();
 
-        this->tracklet_len = 0;
-        this->state = TrackState::Tracked;
-        this->is_activated = true;
-        this->frame_id = frame_id;
-        this->score = new_track.score;
+        tracklet_len_ = 0;
+        state_ = TrackState::Tracked;
+        is_activated_ = true;
+        frame_id_ = frame_id;
+        score_ = new_track.score_;
         // 继承最新一帧对应的检测框索引
-        this->target_id = new_track.target_id;
+        target_id_ = new_track.target_id_;
 
         if (new_id)
-            this->track_id = this->next_id();
+            track_id_ = next_id();
     }
 
     void STrack::update(STrack &new_track, int frame_id, int min_hits)
     {
-        this->frame_id = frame_id;
-        this->tracklet_len++;
-        this->_hits++; // 每匹配到一次，计数加 1
+        frame_id_ = frame_id;
+        tracklet_len_++;
+        hits_++; // 每匹配到一次，计数加 1
 
-        std::vector<float> xywh = this->tlwh_to_xywh(new_track.tlwh);
+        std::vector<float> xywh = tlwh_to_xywh(new_track.tlwh_);
         DETECTBOX xywh_box;
         xywh_box[0] = xywh[0];
         xywh_box[1] = xywh[1];
         xywh_box[2] = xywh[2];
         xywh_box[3] = xywh[3];
 
-        auto mc = this->kalman_filter.update(this->mean, this->covariance, xywh_box);
-        this->mean = mc.first;
-        this->covariance = mc.second;
+        auto mc = kalman_filter_.update(mean_, covariance_, xywh_box);
+        mean_ = mc.first;
+        covariance_ = mc.second;
 
-        this->static_tlwh();
-        this->static_tlbr();
+        static_tlwh();
+        static_tlbr();
 
-        this->state = TrackState::Tracked;
+        state_ = TrackState::Tracked;
 
         // 【解决id增长过快修改点】：如果是从“未激活”状态变为“激活”状态，此时才分配全局唯一 ID
-        // this->is_activated = true;
+        // is_activated_ = true;
         // 只有达到命中阈值，才分配 ID 并激活
-        if (!this->is_activated && this->_hits >= min_hits)
+        if (!is_activated_ && hits_ >= min_hits)
         {
-            this->track_id = this->next_id(); // 考察期通过，正式发身份证
-            this->is_activated = true;
+            track_id_ = next_id(); // 考察期通过，正式发身份证
+            is_activated_ = true;
         }
 
-        this->score = new_track.score;
+        score_ = new_track.score_;
         // 继承最新一帧对应的检测框索引
-        this->target_id = new_track.target_id;
+        target_id_ = new_track.target_id_;
     }
 
     void STrack::static_tlwh()
     {
-        if (this->state == TrackState::New)
+        if (state_ == TrackState::New)
         {
-            this->tlwh[0] = this->_tlwh[0];
-            this->tlwh[1] = this->_tlwh[1];
-            this->tlwh[2] = this->_tlwh[2];
-            this->tlwh[3] = this->_tlwh[3];
+            tlwh_[0] = initial_tlwh_[0];
+            tlwh_[1] = initial_tlwh_[1];
+            tlwh_[2] = initial_tlwh_[2];
+            tlwh_[3] = initial_tlwh_[3];
             return;
         }
 
-        this->tlwh[0] = this->mean[0];
-        this->tlwh[1] = this->mean[1];
-        this->tlwh[2] = this->mean[2];
-        this->tlwh[3] = this->mean[3];
+        tlwh_[0] = mean_[0];
+        tlwh_[1] = mean_[1];
+        tlwh_[2] = mean_[2];
+        tlwh_[3] = mean_[3];
 
         // 上面直接使用 width, 这里不用再还原
-        // this->tlwh[2] *= this->tlwh[3];
-        this->tlwh[0] -= this->tlwh[2] / 2;
-        this->tlwh[1] -= this->tlwh[3] / 2;
+        // tlwh_[2] *= tlwh_[3];
+        tlwh_[0] -= tlwh_[2] / 2;
+        tlwh_[1] -= tlwh_[3] / 2;
     }
 
     void STrack::static_tlbr()
     {
-        this->tlbr.clear();
-        this->tlbr.assign(this->tlwh.begin(), this->tlwh.end());
-        this->tlbr[2] += this->tlbr[0];
-        this->tlbr[3] += this->tlbr[1];
+        tlbr_.clear();
+        tlbr_.assign(tlwh_.begin(), tlwh_.end());
+        tlbr_[2] += tlbr_[0];
+        tlbr_[3] += tlbr_[1];
     }
 
     std::vector<float> STrack::tlwh_to_xywh(std::vector<float> tlwh_tmp)
@@ -187,7 +182,7 @@ namespace ByteTrack
 
     std::vector<float> STrack::to_xywh()
     {
-        return this->tlwh_to_xywh(this->tlwh);
+        return tlwh_to_xywh(tlwh_);
     }
 
     std::vector<float> STrack::tlbr_to_tlwh(std::vector<float> &tlbr)
@@ -200,12 +195,12 @@ namespace ByteTrack
 
     void STrack::mark_lost()
     {
-        this->state = TrackState::Lost;
+        state_ = TrackState::Lost;
     }
 
     void STrack::mark_removed()
     {
-        this->state = TrackState::Removed;
+        state_ = TrackState::Removed;
     }
 
     std::uint64_t STrack::next_id()
@@ -216,18 +211,18 @@ namespace ByteTrack
 
     int STrack::end_frame()
     {
-        return this->frame_id;
+        return frame_id_;
     }
 
     void STrack::multi_predict(std::vector<STrack *> &stracks, byte_kalman::KalmanFilter &kalman_filter)
     {
         for (int i = 0; i < stracks.size(); i++)
         {
-            if (stracks[i]->state != TrackState::Tracked)
+            if (stracks[i]->state_ != TrackState::Tracked)
             {
-                stracks[i]->mean[7] = 0;
+                stracks[i]->mean_[7] = 0;
             }
-            kalman_filter.predict(stracks[i]->mean, stracks[i]->covariance);
+            kalman_filter.predict(stracks[i]->mean_, stracks[i]->covariance_);
             stracks[i]->static_tlwh();
             stracks[i]->static_tlbr();
         }
@@ -235,7 +230,7 @@ namespace ByteTrack
 
     cv::Scalar STrack::get_color() const
     {
-        int idx = this->track_id + 3;
+        int idx = track_id_ + 3;
         return cv::Scalar(37 * idx % 255, 17 * idx % 255, 29 * idx % 255);
     }
 

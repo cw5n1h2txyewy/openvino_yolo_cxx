@@ -21,22 +21,22 @@ namespace yolo
     class OpenvinoYolo11DetInference
     {
     private:
-        ov::Core _core;
-        ov::CompiledModel _compiled_model;   // OpenVINO compiled model
-        ov::InferRequest _inference_request; // OpenVINO inference request
+        ov::Core core_;
+        ov::CompiledModel compiled_model_;   // OpenVINO compiled model
+        ov::InferRequest inference_request_; // OpenVINO inference request
 
-        cv::Size _model_input_shape;  // Input shape of the model (width, height)
-        cv::Size _model_output_shape; // Output shape of the model (width, height)
+        cv::Size model_input_shape_;  // Input shape of the model (width, height)
+        cv::Size model_output_shape_; // Output shape of the model (width, height)
 
     public:
-        std::map<int, std::string> _classes = Global::default_classes;
+        std::map<int, std::string> classes_ = Global::default_classes;
         void init_model(
             const std::string &model_path,
             const cv::Size &model_input_shape = cv::Size(640, 640))
         {
             std::cout << "\n---------- start init_model ----------" << std::endl;
 
-            std::shared_ptr<ov::Model> model = _core.read_model(model_path);
+            std::shared_ptr<ov::Model> model = core_.read_model(model_path);
 
             // If the model has dynamic shapes, reshape it to the specified input shape
             if (model->is_dynamic())
@@ -79,7 +79,7 @@ namespace yolo
             height = input_shape[1];
             width = input_shape[2];
             const cv::Size new_input_shape(width, height);
-            std::cout << "cv _model_input_shape shape(wxh): " << new_input_shape << std::endl;
+            std::cout << "cv model_input_shape_ shape(wxh): " << new_input_shape << std::endl;
 
             // Get output shape from the model
             const std::vector<ov::Output<ov::Node>> outputs = model->outputs();
@@ -88,17 +88,17 @@ namespace yolo
             height = output_shape[1];
             width = output_shape[2];
             const cv::Size new_output_shape(width, height);
-            std::cout << "cv _model_output_shape shape(wxh): " << new_output_shape << std::endl;
+            std::cout << "cv model_output_shape_ shape(wxh): " << new_output_shape << std::endl;
 
             // Compile the model for inference
-            auto compiled_model = _core.compile_model(model, "AUTO");
+            auto compiled_model = core_.compile_model(model, "AUTO");
             auto inference_request = compiled_model.create_infer_request();
 
             // 新模型准备成功后再替换现有资源，避免重载失败留下不一致状态。
-            _inference_request = std::move(inference_request);
-            _compiled_model = std::move(compiled_model);
-            _model_input_shape = new_input_shape;
-            _model_output_shape = new_output_shape;
+            inference_request_ = std::move(inference_request);
+            compiled_model_ = std::move(compiled_model);
+            model_input_shape_ = new_input_shape;
+            model_output_shape_ = new_output_shape;
 
             std::cout << "---------- init_model end ----------\n"
                       << std::endl;
@@ -109,13 +109,13 @@ namespace yolo
             const std::string &model_path,
             const cv::Size model_input_shape,
             const std::map<int, std::string> &classes = Global::default_classes)
+            : classes_(classes)
         {
             if (!fs::exists(model_path))
             {
                 throw std::invalid_argument("Model file" + model_path + " does not exist");
             }
 
-            this->_classes = classes;
             init_model(model_path, model_input_shape);
         }
 
@@ -127,7 +127,7 @@ namespace yolo
             // std::cout << "\n---------- start infer ----------" << std::endl;
 
             float scale_factor = pre_process(image); // Preprocess the input image
-            this->_inference_request.infer();        // Run inference
+            inference_request_.infer();        // Run inference
             auto detect_results = post_process(
                 conf_threshold,
                 nms_threshold,
@@ -145,8 +145,8 @@ namespace yolo
             // std::cout << "\n---------- start pre_process ----------" << std::endl;
 
             float scale_factor = std::min(
-                static_cast<float>(this->_model_input_shape.width) / static_cast<float>(image.cols),
-                static_cast<float>(this->_model_input_shape.height) / static_cast<float>(image.rows));
+                static_cast<float>(model_input_shape_.width) / static_cast<float>(image.cols),
+                static_cast<float>(model_input_shape_.height) / static_cast<float>(image.rows));
             int new_width = static_cast<int>(image.cols * scale_factor);
             int new_height = static_cast<int>(image.rows * scale_factor);
 
@@ -159,8 +159,8 @@ namespace yolo
             // cv::waitKey(0);
 
             // 填充bottom和right的长度
-            int delta_w = this->_model_input_shape.width - new_width;
-            int delta_h = this->_model_input_shape.height - new_height;
+            int delta_w = model_input_shape_.width - new_width;
+            int delta_h = model_input_shape_.height - new_height;
             cv::copyMakeBorder(
                 resized_image,
                 resized_image,
@@ -175,12 +175,12 @@ namespace yolo
             // cv::imshow("resized_image", resized_image);
             // cv::waitKey(0);
 
-            ov::Tensor input_tensor = this->_inference_request.get_input_tensor();
+            ov::Tensor input_tensor = inference_request_.get_input_tensor();
             uint8_t *input_data = input_tensor.data<uint8_t>();
             size_t bytes_to_copy = resized_image.total() * resized_image.elemSize();
             memcpy(input_data, resized_image.data, bytes_to_copy);
 
-            this->_inference_request.set_input_tensor(input_tensor); // Set input tensor for inference
+            inference_request_.set_input_tensor(input_tensor); // Set input tensor for inference
 
             // std::cout << "---------- pre_process end ----------\n"
             //           << std::endl;
@@ -207,10 +207,10 @@ namespace yolo
             // 修改:
             //      (1). 可以通过下方的转置将其转为 8400 x 84 矩阵。
             //      (2). 通过模型初始化 ppp 来直接修改输出格式
-            const float *detections = this->_inference_request.get_output_tensor().data<const float>();
+            const float *detections = inference_request_.get_output_tensor().data<const float>();
             // Create OpenCV imagerix from output tensor
             // clone 是因为 cv::Mat 使用指针创建 Mat 时没有拷贝数据, 所以这里需要 clone 一份数据
-            const cv::Mat detection_outputs = cv::Mat(this->_model_output_shape, CV_32F, const_cast<float *>(detections)).clone();
+            const cv::Mat detection_outputs = cv::Mat(model_output_shape_, CV_32F, const_cast<float *>(detections)).clone();
             // std::cout << "detection_outputs shape(wxh): " << detection_outputs.size() << std::endl;
 
             // 设定一个足够大的常量作为偏移基数 (通常 YOLO 输入是 640 或 1280，4096 绝对够用)
@@ -275,7 +275,7 @@ namespace yolo
                 int id = NMS_result[i];
 
                 box.class_id = class_list[id];
-                box.class_name = this->_classes[box.class_id];
+                box.class_name = classes_[box.class_id];
                 box.confidence = confidence_list[id];
 
                 // 这里依然使用未加偏移量的真实 box_list[id] 来还原坐标
