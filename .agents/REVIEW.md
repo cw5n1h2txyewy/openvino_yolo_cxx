@@ -206,3 +206,11 @@ OpenVINO 夹具和日志位于忽略的 out/build/x64-release-cxx17/shared-sync-
 - 两个仓库 git diff --check 通过。本次维护工具未修改 C++ 逻辑。
 
 测试见 [tests/test_sync_shared.py](../tests/test_sync_shared.py)。
+
+## REV-026 · 2026-12-23 · 模型资源释放及重载回归
+
+- RKNN SDK 模拟验证覆盖 RKNPU1、RKNPU2 普通版、zero_copy、RV1106 共 22 项，初始化失败清理、重复释放、失败后重载、转换或推理失败的缓冲区回收、释放后拒绝推理及 tensor memory 分配失败均通过。
+- MSVC C++17、C++20 Release 增量构建通过。实际 OpenVINO 模型同进程三轮重载与失败后继续推理均通过，每次检出 5 个目标。C++17 无 GUI 跟踪视频处理 82 帧，ffprobe 核对输出 82 帧。
+- RV1126B 普通版和 zero_copy 版交叉编译通过；板端实际模型分别通过三轮重复释放、重载和失败后恢复，每次检出 17 个目标。两版单图均触发 gate_a 人数告警，普通版 80 帧跟踪视频在第 44 帧触发尾随告警，输出保存成功。
+- 38 个公共源码文件逐字节一致。两仓库按 CRLF 约定执行 git diff --check 通过，README 生命周期示例通过 RKNN C++17 语法检查。
+- 测试夹具及日志位于 OpenVINO 忽略的 out/build/x64-release-cxx17、RKNN 忽略的 build/resource-validation。其他 RKNN 硬件尚未实机验证。

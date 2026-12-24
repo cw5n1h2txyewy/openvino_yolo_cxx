@@ -1,5 +1,6 @@
 #include "kalmanFilter.h"
 #include <Eigen/Cholesky>
+#include <stdexcept>
 
 namespace byte_kalman
 {
@@ -219,8 +220,7 @@ namespace byte_kalman
         KAL_HDATA pa = this->project(mean, covariance);
         if (only_position)
         {
-            printf("not implement!");
-            exit(0);
+            throw std::invalid_argument("Position-only gating distance is not implemented");
         }
         // 4维预测中心点
         KAL_HMEAN mean1 = pa.first;

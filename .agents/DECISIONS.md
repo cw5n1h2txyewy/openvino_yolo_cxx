@@ -138,3 +138,14 @@
 - RKNN 图像缓冲区转换移到 yolo/image_buffer.*，项目构建定义 YOLO_DEMO_RKNN，兼容原有 global_funcs.hpp 入口。
 
 依据见 [main.cpp](../main.cpp)、[平台实现](../src/yolo/demo_backend.hpp) 和 [REV-024](REVIEW.md)。
+
+## DEC-016 · 2026-12-23 · 推理器重载及流状态的生命周期
+
+状态：已采纳。
+
+- RKNN context、输入输出属性及 tensor memory 由推理器独占；显式 release_model 可重复调用，返回首个释放错误，init_model 先释放旧模型，并在初始化失败时回收已取得的资源。推理临时缓冲区及成功取得的 SDK 输出使用 RAII。
+- OpenVINO 先完成新模型编译和推理请求创建，再更新实例资源及形状；重载失败时保留原模型。
+- ByteTrack 和 RegionDetectors 通过重建实例重置流状态。轨迹 ID 保持进程内全局递增，生成器使用原子计数。单个实例的推理、更新及析构须由调用方串行执行。
+- ByteTrack 内部匹配临时内存使用容器管理，错误通过 C++ 异常传播，避免调用库时直接退出宿主进程。
+
+依据见 [README](../README.md#资源释放与重新初始化) 和 [REV-026](REVIEW.md)。

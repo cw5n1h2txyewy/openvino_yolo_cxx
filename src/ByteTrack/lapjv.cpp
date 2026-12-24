@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <vector>
 
 #include "lapjv.h"
 
@@ -10,7 +11,6 @@ int_t _ccrrt_dense(const uint_t n, cost_t *cost[],
                    int_t *free_rows, int_t *x, int_t *y, cost_t *v)
 {
     int_t n_free_rows;
-    boolean *unique;
 
     for (uint_t i = 0; i < n; i++)
     {
@@ -33,8 +33,7 @@ int_t _ccrrt_dense(const uint_t n, cost_t *cost[],
     }
     PRINT_COST_ARRAY(v, n);
     PRINT_INDEX_ARRAY(y, n);
-    NEW(unique, boolean, n);
-    memset(unique, TRUE, n);
+    std::vector<boolean> unique(n, TRUE);
     {
         int_t j = n;
         do
@@ -79,7 +78,6 @@ int_t _ccrrt_dense(const uint_t n, cost_t *cost[],
             v[j] -= min;
         }
     }
-    FREE(unique);
     return n_free_rows;
 }
 
@@ -254,11 +252,10 @@ int_t find_path_dense(
     uint_t lo = 0, hi = 0;
     int_t final_j = -1;
     uint_t n_ready = 0;
-    int_t *cols;
-    cost_t *d;
-
-    NEW(cols, int_t, n);
-    NEW(d, cost_t, n);
+    std::vector<int_t> cols_storage(n);
+    std::vector<cost_t> d_storage(n);
+    auto *cols = cols_storage.data();
+    auto *d = d_storage.data();
 
     for (uint_t i = 0; i < n; i++)
     {
@@ -308,9 +305,6 @@ int_t find_path_dense(
         }
     }
 
-    FREE(cols);
-    FREE(d);
-
     return final_j;
 }
 
@@ -321,9 +315,8 @@ int_t _ca_dense(
     const uint_t n_free_rows,
     int_t *free_rows, int_t *x, int_t *y, cost_t *v)
 {
-    int_t *pred;
-
-    NEW(pred, int_t, n);
+    std::vector<int_t> pred_storage(n);
+    auto *pred = pred_storage.data();
 
     for (int_t *pfree_i = free_rows; pfree_i < free_rows + n_free_rows; pfree_i++)
     {
@@ -350,7 +343,6 @@ int_t _ca_dense(
             }
         }
     }
-    FREE(pred);
     return 0;
 }
 
@@ -361,11 +353,10 @@ int lapjv_internal(
     int_t *x, int_t *y)
 {
     int ret;
-    int_t *free_rows;
-    cost_t *v;
-
-    NEW(free_rows, int_t, n);
-    NEW(v, cost_t, n);
+    std::vector<int_t> free_rows_storage(n);
+    std::vector<cost_t> v_storage(n);
+    auto *free_rows = free_rows_storage.data();
+    auto *v = v_storage.data();
     ret = _ccrrt_dense(n, cost, free_rows, x, y, v);
     int i = 0;
     while (ret > 0 && i < 2)
@@ -377,7 +368,5 @@ int lapjv_internal(
     {
         ret = _ca_dense(n, cost, ret, free_rows, x, y, v);
     }
-    FREE(v);
-    FREE(free_rows);
     return ret;
 }

@@ -1,5 +1,6 @@
 #include "BYTETracker.h"
 #include "lapjv.h"
+#include <stdexcept>
 
 namespace ByteTrack
 {
@@ -302,9 +303,7 @@ namespace ByteTrack
         {
             if (!extend_cost)
             {
-                std::cout << "set extend_cost=True" << std::endl;
-                system("pause");
-                exit(0);
+                throw std::invalid_argument("Non-square cost matrix requires extend_cost=true");
             }
         }
 
@@ -364,10 +363,10 @@ namespace ByteTrack
             cost_c.assign(cost_c_extended.begin(), cost_c_extended.end());
         }
 
-        double **cost_ptr;
-        cost_ptr = new double *[sizeof(double *) * n];
+        std::vector<std::vector<double>> cost_storage(n, std::vector<double>(n));
+        std::vector<double *> cost_ptr(n);
         for (int i = 0; i < n; i++)
-            cost_ptr[i] = new double[sizeof(double) * n];
+            cost_ptr[i] = cost_storage[i].data();
 
         for (int i = 0; i < n; i++)
         {
@@ -377,15 +376,12 @@ namespace ByteTrack
             }
         }
 
-        int *x_c = new int[sizeof(int) * n];
-        int *y_c = new int[sizeof(int) * n];
+        std::vector<int> x_c(n), y_c(n);
 
-        int ret = lapjv_internal(n, cost_ptr, x_c, y_c);
+        int ret = lapjv_internal(n, cost_ptr.data(), x_c.data(), y_c.data());
         if (ret != 0)
         {
-            std::cout << "Calculate Wrong!" << std::endl;
-            system("pause");
-            exit(0);
+            throw std::runtime_error("LAPJV assignment failed");
         }
 
         double opt = 0.0;
@@ -427,14 +423,6 @@ namespace ByteTrack
                 opt += cost_ptr[i][rowsol[i]];
             }
         }
-
-        for (int i = 0; i < n; i++)
-        {
-            delete[] cost_ptr[i];
-        }
-        delete[] cost_ptr;
-        delete[] x_c;
-        delete[] y_c;
 
         return opt;
     }

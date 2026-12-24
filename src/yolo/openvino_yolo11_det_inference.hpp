@@ -8,6 +8,7 @@
 #include <array>
 #include <random>
 #include <filesystem>
+#include <utility>
 #include <opencv2/opencv.hpp>
 #include <openvino/openvino.hpp>
 #include "global_vars.hpp"
@@ -35,8 +36,7 @@ namespace yolo
         {
             std::cout << "\n---------- start init_model ----------" << std::endl;
 
-            ov::Core core;                                                  // OpenVINO core object
-            std::shared_ptr<ov::Model> model = core.read_model(model_path); // Read the model from file
+            std::shared_ptr<ov::Model> model = _core.read_model(model_path);
 
             // If the model has dynamic shapes, reshape it to the specified input shape
             if (model->is_dynamic())
@@ -78,8 +78,8 @@ namespace yolo
             std::cout << "ov input_shape: " << input_shape << std::endl;
             height = input_shape[1];
             width = input_shape[2];
-            this->_model_input_shape = cv::Size(width, height);
-            std::cout << "cv _model_input_shape shape(wxh): " << this->_model_input_shape << std::endl;
+            const cv::Size new_input_shape(width, height);
+            std::cout << "cv _model_input_shape shape(wxh): " << new_input_shape << std::endl;
 
             // Get output shape from the model
             const std::vector<ov::Output<ov::Node>> outputs = model->outputs();
@@ -87,12 +87,18 @@ namespace yolo
             std::cout << "ov output_shape: " << output_shape << std::endl;
             height = output_shape[1];
             width = output_shape[2];
-            this->_model_output_shape = cv::Size(width, height);
-            std::cout << "cv _model_output_shape shape(wxh): " << this->_model_output_shape << std::endl;
+            const cv::Size new_output_shape(width, height);
+            std::cout << "cv _model_output_shape shape(wxh): " << new_output_shape << std::endl;
 
             // Compile the model for inference
-            this->_compiled_model = core.compile_model(model, "AUTO");
-            this->_inference_request = this->_compiled_model.create_infer_request(); // Create inference request
+            auto compiled_model = _core.compile_model(model, "AUTO");
+            auto inference_request = compiled_model.create_infer_request();
+
+            // 新模型准备成功后再替换现有资源，避免重载失败留下不一致状态。
+            _inference_request = std::move(inference_request);
+            _compiled_model = std::move(compiled_model);
+            _model_input_shape = new_input_shape;
+            _model_output_shape = new_output_shape;
 
             std::cout << "---------- init_model end ----------\n"
                       << std::endl;

@@ -847,6 +847,46 @@ detect_utils::draw_detected_object(frame, track_boxes);
 
 `tracklets` 是当前帧已确认的轨迹，`lost_tracklets` 是暂时丢失的轨迹，`removed_tracklets` 是永久移除的轨迹。如果业务程序按 Track ID 保存历史框、过线状态等数据，应在轨迹永久移除时释放相应数据。`track_boxes` 可直接传给[尾随检测接口](#尾随检测接口)。
 
+### 资源释放与重新初始化
+
+推理器、`ByteTrack::BYTETracker` 和 `tailgating::RegionDetectors` 都支持通过 C++ 对象生命周期管理资源。局部对象离开作用域时自动析构，使用智能指针时可调用 `reset()` 主动销毁实例。
+
+在其他程序中集成时，应先停止该实例的帧处理并等待相关线程结束，再释放或重新初始化。单个实例的推理、更新和销毁需要由调用方串行执行。
+
+OpenVINO 的编译模型和推理请求由推理器持有，析构时自动释放。直接调用 `init_model(model_path, input_shape)` 可重新加载模型，只有新模型编译和推理请求创建成功后才替换旧资源；失败时抛出异常，旧模型仍可用。类别映射发生变化时重新构造推理器。
+
+更换视频流、机位、跟踪参数或尾随区域配置时，清空并重新创建对应的跟踪器和尾随检测器。这样会清除轨迹、卡尔曼滤波状态、历史通行事件及告警记录。新视频的帧号从 1 开始，时间戳在同一视频流内严格递增。跟踪 ID 在进程内独立递增，重建跟踪器时仍保持全局唯一。
+
+下面以同一个模型配置重新初始化整个处理流程为例，`make_tracker` 沿用上文的初始化函数。
+
+```cpp
+#include <memory>
+#include <optional>
+#include "tailgating/region_detectors.hpp"
+
+std::unique_ptr<demo::Inference> inference;
+std::optional<ByteTrack::BYTETracker> tracker;
+std::optional<tailgating::RegionDetectors> regions;
+
+const auto initialize = [&]() {
+    // 此时上一轮帧处理已经结束。
+    regions.reset();
+    tracker.reset();
+    inference.reset();
+
+    inference.reset(new demo::Inference(demo::make_inference(config.detect_config)));
+    tracker.emplace(make_tracker());
+    regions.emplace(config.tailgating_regions, &std::cout);
+};
+
+initialize();
+// 处理第一个视频流
+initialize();
+// 处理下一个视频流
+```
+
+`RegionDetectors` 的可选日志流由调用方持有，生命周期必须覆盖检测器实例。`cv::Mat`、`cv::VideoCapture` 和 `cv::VideoWriter` 也会在析构时释放相应资源；需要提前关闭视频时可调用 `release()`。
+
 ### 过滤目标框
 
 参考 [main.cpp](main.cpp) 的 `predict_image` 函数以及 [point_polygon_test.hpp](src/utils/point_polygon_test.hpp)。目标检测后可以按区域过滤检测框，再进行绘制或跟踪。

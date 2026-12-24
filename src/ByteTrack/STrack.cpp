@@ -1,4 +1,5 @@
 #include "STrack.h"
+#include <atomic>
 
 namespace ByteTrack
 {
@@ -209,9 +210,8 @@ namespace ByteTrack
 
     std::uint64_t STrack::next_id()
     {
-        static std::uint64_t _count = 1;
-        _count++;
-        return _count;
+        static std::atomic<std::uint64_t> count{1};
+        return count.fetch_add(1, std::memory_order_relaxed) + 1;
     }
 
     int STrack::end_frame()
